@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f2f3ed">
+  <meta name="description" content="在幕间编写群聊剧本，实时预览手机画面，编排图片、配乐与监控镜头。">
+  <title>幕间</title>
+  <script src="./theme.js"></script>
+  <link rel="stylesheet" href="./studio.css">
+  <link rel="stylesheet" href="./theme.css">
+  <script defer src="./media-catalog.js"></script>
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <h1 class="brand">
+        <span class="brand-icon" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span>幕间<span class="brand-period" aria-hidden="true">.</span></span>
+      </h1>
+      <div class="scene-field">
+        <label for="scene-title">场景名称</label>
+        <input id="scene-title" maxlength="100" type="text" autocomplete="off" placeholder="给这场戏起个名字">
+      </div>
+      <div class="top-actions">
+        <div class="theme-switch" role="group" aria-label="页面模式">
+          <button type="button" data-theme-choice="light" aria-pressed="true">日间</button>
+          <button type="button" data-theme-choice="dark" aria-pressed="false">夜间</button>
+        </div>
+        <span id="draft-status" class="save-status" role="status">草稿保存在当前浏览器</span>
+        <button type="button" class="button button-light" id="import-script">导入剧本</button>
+        <button type="button" class="button button-solid" id="export-script">导出剧本</button>
+        <input type="file" id="import-file" accept=".json,application/json" hidden>
+      </div>
+    </div>
+  </header>
+
+  <main class="studio">
+    <div class="workspace">
+      <div class="left-column">
+        <section class="panel preview-panel" aria-labelledby="preview-title">
+          <header class="panel-head">
+            <h2 id="preview-title"><span class="heading-icon icon-device" aria-hidden="true"></span> 设备预览</h2>
+            <span class="device-label">iPhone 18<span class="device-divider"></span>竖屏</span>
+          </header>
+          <div class="stage">
+            <div class="frame-marker marker-tl" aria-hidden="true"></div>
+            <div class="frame-marker marker-br" aria-hidden="true"></div>
+            <div class="phone">
+              <div class="phone-screen">
+                <div class="phone-status" aria-hidden="true">
+                  <span id="phone-time">02:11</span>
+                  <span class="front-camera"></span>
+                  <span class="phone-indicators"><span class="signal"><i></i><i></i><i></i><i></i></span><span class="battery"><i></i></span></span>
+                </div>
+                <div class="phone-chat-head">
+                  <span class="chat-back" aria-hidden="true"></span>
+                  <div><strong id="chat-group-name">群聊</strong><span id="chat-group-meta"></span></div>
+                  <span class="chat-more" aria-hidden="true">···</span>
+                </div>
+                <div id="chat-messages" class="chat-messages" aria-label="剧内聊天记录" tabindex="0"></div>
+                <footer class="phone-composer" aria-hidden="true"><span class="voice-icon">◖</span><span class="phone-field"></span><span>☺</span><span>+</span></footer>
+                <div class="phone-bottom" aria-hidden="true"></div>
+              </div>
+            </div>
+          </div>
+          <div class="preview-controls">
+            <button type="button" class="control-button play-button" id="play-preview" aria-label="播放预览" title="播放预览" aria-pressed="false"><i aria-hidden="true"></i></button>
+            <button type="button" class="control-button restart-button" id="restart-preview" aria-label="从头预览" title="从头预览">归零</button>
+            <input type="range" id="preview-progress" min="0" max="100" value="0" aria-label="预览进度">
+            <span class="time-readout"><span id="current-time">00:00</span><span class="time-separator">/</span><span id="duration-time">00:00</span></span>
+          </div>
+        </section>
+
+        <section class="panel library-panel" aria-labelledby="library-title">
+          <header class="panel-head">
+            <h2 id="library-title"><span class="heading-icon icon-library" aria-hidden="true"></span> 素材库</h2>
+            <button type="button" class="button button-small" id="upload-material"><span aria-hidden="true">＋</span> <span id="upload-label">导入素材</span></button>
+            <input type="file" id="material-file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif,audio/*,video/mp4,video/webm" multiple hidden>
+          </header>
+          <div id="asset-tabs" class="asset-tabs" aria-label="素材类别">
+            <button type="button" data-assets="emoji" aria-pressed="true">表情</button>
+            <button type="button" data-assets="images" aria-pressed="false">图片证据</button>
+            <button type="button" data-assets="bgm" aria-pressed="false">背景音乐</button>
+            <button type="button" data-assets="sfx" aria-pressed="false">提示音</button>
+            <button type="button" data-assets="ambience" aria-pressed="false">环境声</button>
+            <button type="button" data-assets="voice" aria-pressed="false">语音</button>
+            <button type="button" data-assets="video" aria-pressed="false">监控镜头</button>
+          </div>
+          <div id="stickers-grid" class="asset-grid" aria-label="点击素材插入剧本"></div>
+          <p id="asset-type-note" class="asset-type-note" hidden></p>
+        </section>
+      </div>
+
+      <section class="panel editor-panel" aria-labelledby="editor-title">
+        <header class="panel-head editor-head">
+          <h2 id="editor-title"><span class="heading-icon icon-script" aria-hidden="true"></span> 剧本编辑</h2>
+          <span class="editor-format">群聊脚本</span>
+        </header>
+        <div class="editor-toolbar" aria-label="插入剧本元素">
+          <button type="button" class="tool-button" data-insert="message"><span aria-hidden="true" class="tool-icon tool-message"></span>对白</button>
+          <button type="button" class="tool-button" data-insert="notification"><span aria-hidden="true" class="tool-icon tool-notice"></span>系统消息</button>
+          <button type="button" class="tool-button" data-insert="pause"><span aria-hidden="true" class="tool-icon tool-pause"></span>停顿</button>
+        </div>
+        <div class="editor-area">
+          <pre id="line-numbers" class="line-numbers" aria-hidden="true">1</pre>
+          <textarea id="script-input" spellcheck="false" aria-labelledby="editor-title" aria-describedby="syntax-help" wrap="soft" placeholder="[群名] 夜班调度群&#10;[时间] 02:11&#10;我：有人在站台吗？"></textarea>
+        </div>
+        <div id="script-warning" class="script-warning" role="status" hidden></div>
+        <div class="editor-foot">
+          <details id="syntax-help" class="syntax-help">
+            <summary><span class="help-icon" aria-hidden="true">?</span> 编写格式</summary>
+            <div class="help-popover">
+              <strong>一行写一条事件</strong>
+              <p><code>许棠：我还在站台。</code> 显示为左侧对白。</p>
+              <p><code>我：在原地等我。</code> 显示为右侧对白。</p>
+              <p><code>[群名] 夜班调度群</code> 与 <code>[时间] 02:11</code> 设置手机界面。</p>
+              <p><code>[系统] 监控离线</code> 插入提示，<code>[停顿] 2</code> 留出两秒。</p>
+              <p>点击素材库卡片插入剧本。预览播放时会按顺序出现画面并播放声音。</p>
+              <p><code>[音乐] 停止</code> 或 <code>[环境声] 停止</code> 结束循环铺底。</p>
+            </div>
+          </details>
+          <span id="line-count">1 行</span>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

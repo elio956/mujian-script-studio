@@ -1,0 +1,1064 @@
+(() => {
+  "use strict";
+
+  const STORAGE_KEY = "screenplay-studio.draft.v1";
+  const MAX_SCRIPT = 100000;
+  const MAX_LINES = 2500;
+  const MAX_IMAGE_BYTES = 950000;
+  const MAX_IMAGE_TOTAL = 3000000;
+  const MAX_IMAGES = 24;
+  const MAX_MEDIA_ITEM = 18 * 1024 * 1024;
+  const MAX_MEDIA_TOTAL = 44 * 1024 * 1024;
+  const MAX_MEDIA_COUNT = 24;
+  const MAX_IMPORT = 64 * 1024 * 1024;
+  const ART_FORMAT = /^data:image\/(?:png|jpeg|webp|gif|avif);base64,[a-z0-9+/]+={0,2}$/i;
+  const AUDIO_TYPE = /^audio\/(?:mpeg|mp3|mp4|x-m4a|aac|wav|wave|x-wav|ogg|webm|flac|x-flac)$/i;
+  const VIDEO_TYPE = /^video\/(?:mp4|webm)$/i;
+  const USER_MEDIA_ID = /^usr-[a-z0-9_-]{1,60}$/i;
+  const MEDIA_GROUPS = {
+    bgm: { command: "音乐", label: "背景音乐", icon: "♫", gain: 0.25, loop: true },
+    sfx: { command: "音效", label: "提示音效", icon: "◉", gain: 0.72 },
+    ambience: { command: "环境声", label: "环境声", icon: "≈", gain: 0.36, loop: true },
+    voice: { command: "语音", label: "角色语音", icon: "◖", gain: 0.82 },
+    video: { command: "视频", label: "监控与镜头", icon: "▣", gain: 0.65 },
+  };
+  const MEDIA_COMMANDS = new Map(Object.entries(MEDIA_GROUPS).map(([kind, group]) => [group.command, kind]));
+  const STOCK_MEDIA = new Map((Array.isArray(window.STUDIO_STOCK_MEDIA) ? window.STUDIO_STOCK_MEDIA : [])
+    .filter((item) => /^stock-[a-z0-9_-]+$/i.test(item?.id) &&
+      (Object.hasOwn(MEDIA_GROUPS, item.category) || item.category === "images") &&
+      typeof item.name === "string" && typeof item.src === "string" &&
+      /^\.?\/?media\/[a-z0-9_.\-/]+$/i.test(item.src) && !item.src.includes("..") &&
+      (item.category === "images" || (Number.isFinite(item.duration) && item.duration > 0)))
+    .map((item) => [item.id, item]));
+  const DEFAULT_TITLE = "第一幕 · 六分钟后";
+  const DEFAULT_SCRIPT = [
+    "[群名] 北环站 · 夜班组",
+    "[时间] 02:11",
+    "",
+    "林澄：收到清舱回执了吗？",
+    "我：收到了。时间是 02:17。",
+    "阿至：我在站台。轨道还是空的。",
+    "",
+    "[停顿] 2",
+    "[系统] 监控 CH-07 已接入",
+    "我：先别签收。看备用监控。",
+    "[表情] 👀",
+    "林澄：等等，维修灯亮了。",
+  ].join("\n");
+
+  const STICKERS = [
+    ["👀", "盯着看"], ["😰", "慌了"], ["🫣", "不敢看"], ["😶", "沉默"],
+    ["😳", "愣住"], ["😱", "吓到了"], ["🤫", "小声点"], ["🫠", "撑不住了"],
+    ["🆘", "求救"], ["⚠️", "注意"], ["🔦", "手电筒"], ["🚨", "警报"],
+  ];
+  const COLORS = [
+    ["#cadcc4", "#273f27"], ["#f4d9bd", "#543b27"], ["#d4d8ed", "#353f66"],
+    ["#c8dadc", "#24444b"], ["#ead5df", "#58374a"], ["#d9d7c3", "#484430"],
+  ];
+  const get = (id) => document.getElementById(id);
+  const editor = get("script-input");
+  const scene = get("scene-title");
+  const messages = get("chat-messages");
+  const groupName = get("chat-group-name");
+  const groupMeta = get("chat-group-meta");
+  const phoneTime = get("phone-time");
+  const lineNumbers = get("line-numbers");
+  const lineCount = get("line-count");
+  const warning = get("script-warning");
+  const draftStatus = get("draft-status");
+  const playButton = get("play-preview");
+  const restartButton = get("restart-preview");
+  const progress = get("preview-progress");
+  const currentTime = get("current-time");
+  const durationTime = get("duration-time");
+  const gallery = get("stickers-grid");
+  const tabs = get("asset-tabs");
+  const material = get("material-file");
+  const uploadLabel = get("upload-label");
+  const assetTypeNote = get("asset-type-note");
+  const fileInput = get("import-file");
+
+  let draft = { title: DEFAULT_TITLE, script: DEFAULT_SCRIPT, images: [], media: [] };
+  let database;
+  const userMedia = new Map();
+  const playingAudio = new Map();
+  const inlineVideos = new Map();
+  let audition;
+  let timeline;
+  let renderedTimeline;
+  let renderedCount = -1;
+  let assetTab = "emoji";
+  let announcement = "";
+  let saveTimer;
+  let dirty = false;
+  let running = false;
+  let time = 0;
+  let animation = 0;
+  let playbackStart = 0;
+  let gutterMirror;
+  let gutterWidth = 0;
+
+  function node(tag, className, content) {
+    const result = document.createElement(tag);
+    if (className) result.className = className;
+    if (content !== undefined) result.textContent = content;
+    return result;
+  }
+
+  function clock(seconds) {
+    const whole = Math.floor(seconds);
+    return `${String(Math.floor(whole / 60)).padStart(2, "0")}:${String(whole % 60).padStart(2, "0")}`;
+  }
+
+  function status(text, detail = text, problem = false) {
+    draftStatus.textContent = text;
+    draftStatus.title = detail;
+    draftStatus.classList.toggle("is-warning", problem);
+  }
+
+  function setWarning(message = announcement || timeline?.errors[0] || "") {
+    warning.textContent = message;
+    warning.hidden = !message;
+  }
+
+  function safeImages(raw) {
+    if (!Array.isArray(raw) || raw.length > MAX_IMAGES) throw new Error("素材清单格式不正确。");
+    const ids = new Set();
+    let total = 0;
+    return raw.map((image) => {
+      if (typeof image?.id !== "string" || !/^[a-z0-9_-]{1,65}$/i.test(image.id) ||
+          ids.has(image.id) || typeof image.data !== "string" ||
+          image.data.length > MAX_IMAGE_BYTES || !ART_FORMAT.test(image.data)) {
+        throw new Error("素材无效或超出大小限制。");
+      }
+      total += image.data.length;
+      if (total > MAX_IMAGE_TOTAL) throw new Error("图片素材总大小超出限制。");
+      ids.add(image.id);
+      const name = typeof image.name === "string" ? image.name.trim().slice(0, 90) : "";
+      return { id: image.id, name: name || "图片素材", data: image.data };
+    });
+  }
+
+  function readDraft(raw, portable = false) {
+    if ((raw?.version !== 1 && raw?.version !== 2) || typeof raw.title !== "string" || raw.title.length > 120 ||
+        typeof raw.script !== "string" || raw.script.length > MAX_SCRIPT) {
+      throw new Error("此文件的剧本格式无效。");
+    }
+    const list = raw.version === 2 ? raw.media ?? [] : [];
+    if (!Array.isArray(list) || list.length > MAX_MEDIA_COUNT) throw new Error("音视频素材清单格式不正确。");
+    const media = portable ? list.map((record) => record?.id) : list;
+    if (!media.every((id) => typeof id === "string" && USER_MEDIA_ID.test(id)) ||
+        new Set(media).size !== media.length) throw new Error("音视频素材编号无效。");
+    return { title: raw.title, script: raw.script, images: safeImages(raw.images ?? []), media };
+  }
+
+  function snapshot() {
+    return { version: 2, title: draft.title, script: draft.script, images: draft.images, media: draft.media };
+  }
+
+  function openMediaDatabase() {
+    if (!database) {
+      database = new Promise((resolve, reject) => {
+        const request = indexedDB.open("screenplay-studio.media", 1);
+        request.onupgradeneeded = () => request.result.createObjectStore("assets", { keyPath: "id" });
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(new Error("此浏览器无法打开音视频素材库。"));
+        request.onblocked = () => reject(new Error("请关闭其他工作台标签页后重试。"));
+      });
+      database.catch(() => { database = undefined; });
+    }
+    return database;
+  }
+
+  async function mediaTransaction(mode, operation) {
+    const db = await openMediaDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction("assets", mode);
+      const result = operation(transaction.objectStore("assets"));
+      transaction.oncomplete = () => resolve(result);
+      transaction.onerror = transaction.onabort = () => reject(new Error("浏览器未能保存或读取音视频素材。"));
+    });
+  }
+
+  function writeMedia(records) {
+    return mediaTransaction("readwrite", (store) => {
+      for (const record of records) store.put(record);
+    });
+  }
+
+  function cacheMedia(record) {
+    const previous = userMedia.get(record.id);
+    if (previous) URL.revokeObjectURL(previous.src);
+    userMedia.set(record.id, { ...record, src: URL.createObjectURL(record.blob) });
+  }
+
+  function lookupMedia(id) {
+    return STOCK_MEDIA.get(id) ?? (draft.media.includes(id) ? userMedia.get(id) : undefined);
+  }
+
+  async function loadMedia() {
+    if (!draft.media.length) return;
+    try {
+      const records = await mediaTransaction("readonly", (store) => {
+        const result = [];
+        for (const id of draft.media) {
+          const request = store.get(id);
+          request.onsuccess = () => { if (request.result) result.push(request.result); };
+        }
+        return result;
+      });
+      for (const record of records) {
+        if (draft.media.includes(record.id) && !userMedia.has(record.id) &&
+            record.blob instanceof Blob && Object.hasOwn(MEDIA_GROUPS, record.category)) {
+          cacheMedia(record);
+        }
+      }
+      applyScript();
+      drawGallery();
+    } catch (error) {
+      announcement = error.message;
+      setWarning();
+    }
+  }
+
+  function load() {
+    try {
+      const existing = localStorage.getItem(STORAGE_KEY);
+      if (existing !== null) draft = readDraft(JSON.parse(existing));
+      status(existing === null ? "示例剧本" : "已保存", "剧本保存在此浏览器");
+    } catch {
+      status("存储不可用", "可继续写作，使用导出备份。", true);
+    }
+  }
+
+  function flush() {
+    window.clearTimeout(saveTimer);
+    if (!dirty) return;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot()));
+      dirty = false;
+      status("已保存", "剧本保存在此浏览器");
+    } catch {
+      status("保存失败", "浏览器存储已满或不可用，请使用导出备份。", true);
+    }
+  }
+
+  function queueSave() {
+    dirty = true;
+    status("保存中");
+    window.clearTimeout(saveTimer);
+    saveTimer = window.setTimeout(flush, 240);
+  }
+
+  function isOwn(speaker) {
+    return /^(?:我|本人|me)$/i.test(speaker);
+  }
+
+  function parse(script) {
+    const events = [];
+    const audioEvents = [];
+    const errors = [];
+    const members = new Set();
+    const assets = new Map(draft.images.map((image) => [image.id, image]));
+    for (const item of STOCK_MEDIA.values()) {
+      if (item.category === "images") assets.set(item.id, item);
+    }
+    const lines = script.split(/\r\n|\r|\n/);
+    let group = "未命名群聊";
+    let sceneTime = "02:11";
+    let next = 0.35;
+    let playThrough = 0;
+    let actor = "我";
+
+    function add(type, text, speaker = "我", mediaAsset = null) {
+      const event = { type, text, speaker, at: next, media: mediaAsset };
+      events.push(event);
+      if (Object.hasOwn(MEDIA_GROUPS, type) && type !== "video") audioEvents.push(event);
+      if (type === "message" || type === "sticker" || type === "image" || type === "video" || type === "voice") {
+        members.add(isOwn(speaker) ? "我" : speaker);
+      }
+      if (mediaAsset) {
+        const length = MEDIA_GROUPS[type].loop ? Math.min(mediaAsset.duration, 2.5) : mediaAsset.duration;
+        playThrough = Math.max(playThrough, next + length);
+        if (type === "video" || type === "voice") next += mediaAsset.duration + 0.2;
+        return;
+      }
+      if (type === "time" || MEDIA_GROUPS[type]?.loop) return;
+      next += type === "message" ? Math.min(5.8, 1.2 + [...text].length * 0.083)
+        : type === "system" ? Math.min(4.6, 1.1 + [...text].length * 0.07) : 1.85;
+    }
+
+    for (const [index, raw] of lines.slice(0, MAX_LINES).entries()) {
+      const line = raw.trim();
+      if (!line) continue;
+      const command = line.match(/^(?:\[([^\]]+)\]|【([^】]+)】)\s*[:：]?\s*(.*)$/);
+      if (command) {
+        const verb = (command[1] || command[2]).trim();
+        const value = command[3].trim();
+        if (verb === "群名") {
+          group = value || group;
+        } else if (verb === "时间") {
+          const match = value.match(/^(\d{1,2})[:：]([0-5]\d)$/);
+          if (match && +match[1] < 24) {
+            const valueTime = `${match[1].padStart(2, "0")}:${match[2]}`;
+            if (events.length) add("time", valueTime);
+            else sceneTime = valueTime;
+          } else {
+            errors.push(`第 ${index + 1} 行需要写成 [时间] 02:11。`);
+          }
+        } else if (verb === "停顿") {
+          const hold = value.match(/^(\d+(?:\.\d+)?)\s*秒?$/);
+          if (hold && +hold[1] <= 60) next += +hold[1];
+          else errors.push(`第 ${index + 1} 行的停顿请填写 0 到 60 秒。`);
+        } else if (verb === "系统" || verb === "通知") {
+          if (value) add("system", value);
+        } else if (verb === "表情") {
+          if (value) add("sticker", value, actor);
+        } else if (verb === "图片") {
+          if (assets.has(value)) add("image", value, actor);
+          else if (value) errors.push(`第 ${index + 1} 行的图片已不可用，请从素材区重新插入。`);
+        } else if (MEDIA_COMMANDS.has(verb)) {
+          const type = MEDIA_COMMANDS.get(verb);
+          const asset = lookupMedia(value);
+          if (value === "停止" && MEDIA_GROUPS[type].loop) add(type, value);
+          else if (asset?.category === type) add(type, value, actor, asset);
+          else if (value) errors.push(`第 ${index + 1} 行的${MEDIA_GROUPS[type].label}已不可用，请从素材库重新插入。`);
+        } else {
+          add("message", line, "我");
+          actor = "我";
+        }
+        continue;
+      }
+
+      const dialogue = line.match(/^([^:：]{1,48})[:：]\s*(.*)$/);
+      if (dialogue && dialogue[1].trim() && !/^\d+$/.test(dialogue[1].trim())) {
+        actor = dialogue[1].trim();
+        if (dialogue[2]) add("message", dialogue[2], actor);
+      } else {
+        actor = "我";
+        add("message", line, actor);
+      }
+    }
+    if (lines.length > MAX_LINES) errors.push(`预览会显示前 ${MAX_LINES} 行。`);
+    return { group, sceneTime, events, audioEvents, assets, errors, members: members.size, lines: lines.length,
+      duration: events.length ? Math.round((Math.max(next, playThrough) + 0.15) * 100) / 100 : 0 };
+  }
+
+  function drawEvent(event, assets) {
+    if (event.type === "system") return node("div", "chat-system", event.text);
+    const own = isOwn(event.speaker);
+    const row = node("div", own ? "chat-row is-own" : "chat-row");
+    if (!own) {
+      const initial = [...event.speaker][0] || "?";
+      const avatar = node("span", "chat-avatar", initial);
+      const bucket = [...event.speaker].reduce((sum, character) => sum + character.codePointAt(0), 0);
+      const [background, ink] = COLORS[bucket % COLORS.length];
+      avatar.style.setProperty("--avatar-bg", background);
+      avatar.style.setProperty("--avatar-ink", ink);
+      avatar.setAttribute("aria-hidden", "true");
+      row.append(avatar);
+    }
+    const body = node("div", "chat-message");
+    if (!own) body.append(node("div", "chat-sender", event.speaker));
+    if (event.type === "sticker") {
+      body.append(node("span", "chat-sticker", event.text));
+    } else if (event.type === "image") {
+      const asset = assets.get(event.text);
+      const picture = node("img", "chat-image");
+      picture.alt = asset.name;
+      picture.src = asset.src || asset.data;
+      picture.decoding = "async";
+      body.append(picture);
+    } else if (event.type === "voice") {
+      body.append(node("div", "chat-voice", `◖ ${event.media.name} · ${Math.ceil(event.media.duration)}″`));
+    } else if (event.type === "video") {
+      const video = node("video", "chat-video");
+      video.playsInline = true;
+      video.muted = true;
+      video.preload = "metadata";
+      video.src = event.media.src;
+      video.setAttribute("aria-label", event.media.name);
+      inlineVideos.set(event, video);
+      body.append(video);
+    } else {
+      body.append(node("div", "chat-bubble", event.text));
+    }
+    row.append(body);
+    return row;
+  }
+
+  function draw(follow = true) {
+    const limit = timeline.events.findIndex((event) => event.at > time);
+    const count = limit < 0 ? timeline.events.length : limit;
+    progress.value = String(time);
+    progress.setAttribute("aria-valuetext", clock(time));
+    const percent = timeline.duration ? (time / timeline.duration) * 100 : 0;
+    progress.style.setProperty("--progress", `${percent}%`);
+    currentTime.textContent = clock(time);
+    if (renderedTimeline === timeline && renderedCount === count) return;
+
+    const previous = messages.scrollTop;
+    const pinned = messages.scrollHeight - messages.clientHeight - previous < 30;
+    groupName.textContent = timeline.group;
+    groupMeta.textContent = timeline.members ? `${timeline.members} 位发言者` : "群聊";
+    const appendOnly = renderedTimeline === timeline && renderedCount >= 0 && renderedCount <= count;
+    if (!appendOnly) {
+      for (const video of inlineVideos.values()) video.pause();
+      inlineVideos.clear();
+    }
+    const fragment = document.createDocumentFragment();
+    let storyTime = timeline.sceneTime;
+    for (const [index, event] of timeline.events.slice(0, count).entries()) {
+      if (event.type === "time") storyTime = event.text;
+      else if (index >= (appendOnly ? renderedCount : 0) && (!Object.hasOwn(MEDIA_GROUPS, event.type) ||
+          event.type === "voice" || event.type === "video")) fragment.append(drawEvent(event, timeline.assets));
+    }
+    if (!fragment.childNodes.length && !timeline.events.length) {
+      fragment.append(node("div", "chat-empty", "在剧本区写下一条消息"));
+    }
+    phoneTime.textContent = storyTime;
+    if (appendOnly) messages.append(fragment);
+    else messages.replaceChildren(fragment);
+    if (follow || pinned) messages.scrollTop = messages.scrollHeight;
+    else messages.scrollTop = previous;
+    renderedTimeline = timeline;
+    renderedCount = count;
+  }
+
+  function removeAudio(audio) {
+    audio.pause();
+    audio.removeAttribute("src");
+    audio.remove();
+  }
+
+  function seekMedia(element, offset, duration, loop = false) {
+    const target = loop ? offset % duration : Math.min(offset, duration);
+    try {
+      if (Math.abs(element.currentTime - target) > 0.04) element.currentTime = target;
+    } catch {
+      // An unloaded media element can be positioned when its metadata is ready.
+      element.addEventListener("loadedmetadata", () => {
+        if (element.isConnected) element.currentTime = target;
+      }, { once: true });
+    }
+  }
+
+  function syncSound(seek = false) {
+    const desired = new Map();
+    let duck = false;
+    for (const event of timeline.audioEvents) {
+      if (event.at > time) break;
+      if (MEDIA_GROUPS[event.type].loop) {
+        if (event.media) desired.set(event.type, event);
+        else desired.delete(event.type);
+      } else if (time - event.at < event.media.duration) {
+        desired.set(event, event);
+        duck = true;
+      }
+    }
+    for (const [key, track] of playingAudio) {
+      if (desired.get(key) === track.event) continue;
+      removeAudio(track.element);
+      playingAudio.delete(key);
+    }
+    for (const [key, event] of desired) {
+      const group = MEDIA_GROUPS[event.type];
+      let track = playingAudio.get(key);
+      if (!track) {
+        const element = node("audio");
+        element.hidden = true;
+        element.dataset.timelineTrack = event.type;
+        element.src = event.media.src;
+        element.loop = Boolean(group.loop);
+        element.volume = group.gain * (group.loop && duck ? 0.48 : 1);
+        document.body.append(element);
+        track = { element, event };
+        playingAudio.set(key, track);
+        seekMedia(element, time - event.at, event.media.duration, group.loop);
+        element.play().catch(() => {});
+      } else {
+        track.element.volume = group.gain * (group.loop && duck ? 0.48 : 1);
+        if (seek) {
+          seekMedia(track.element, time - event.at, event.media.duration, group.loop);
+          if (track.element.paused && !track.element.ended) track.element.play().catch(() => {});
+        }
+      }
+    }
+  }
+
+  function syncVideo(seek = false) {
+    for (const [event, video] of inlineVideos) {
+      const offset = time - event.at;
+      const active = offset >= 0 && offset < event.media.duration;
+      if (!active) {
+        if (video.dataset.playing) video.pause();
+        delete video.dataset.playing;
+        continue;
+      }
+      if (!video.dataset.playing || seek) seekMedia(video, offset, event.media.duration);
+      if (!video.dataset.playing && !video.ended) {
+        video.dataset.playing = "1";
+        video.muted = false;
+        video.volume = MEDIA_GROUPS.video.gain;
+        video.play().catch(() => {
+          if (!running || !video.dataset.playing || !video.isConnected) return;
+          video.muted = true;
+          video.play().catch(() => {});
+        });
+      }
+    }
+  }
+
+  function syncPlayback(seek = false) {
+    if (!running) return;
+    syncSound(seek);
+    syncVideo(seek);
+  }
+
+  function setPlaying(state) {
+    running = state;
+    playButton.dataset.playing = String(state);
+    playButton.setAttribute("aria-pressed", String(state));
+    playButton.setAttribute("aria-label", state ? "暂停预览" : "播放预览");
+    playButton.title = state ? "暂停预览" : "播放预览";
+    const label = playButton.querySelector("[data-play-label]");
+    if (label) label.textContent = state ? "暂停" : "播放";
+    const playIcon = playButton.querySelector("[data-play-icon]");
+    if (playIcon) playIcon.hidden = state;
+    const pauseIcon = playButton.querySelector("[data-pause-icon]");
+    if (pauseIcon) pauseIcon.hidden = !state;
+    if (!state) {
+      window.cancelAnimationFrame(animation);
+      for (const track of playingAudio.values()) removeAudio(track.element);
+      playingAudio.clear();
+      for (const video of inlineVideos.values()) {
+        video.pause();
+        delete video.dataset.playing;
+      }
+    }
+  }
+
+  function tick(now) {
+    if (!running) return;
+    time = Math.min((now - playbackStart) / 1000, timeline.duration);
+    draw();
+    syncPlayback();
+    if (time >= timeline.duration) setPlaying(false);
+    else animation = window.requestAnimationFrame(tick);
+  }
+
+  function toggle() {
+    if (running) {
+      setPlaying(false);
+      return;
+    }
+    if (!timeline.duration) return;
+    stopAudition();
+    if (time >= timeline.duration - 0.03) time = 0;
+    playbackStart = performance.now() - time * 1000;
+    setPlaying(true);
+    draw();
+    syncPlayback(true);
+    animation = window.requestAnimationFrame(tick);
+  }
+
+  function applyScript(fullPreview = true, follow = true) {
+    setPlaying(false);
+    timeline = parse(editor.value);
+    time = fullPreview ? timeline.duration : 0;
+    progress.max = String(timeline.duration || 0.01);
+    progress.disabled = !timeline.duration;
+    playButton.disabled = !timeline.duration;
+    restartButton.disabled = !timeline.duration;
+    durationTime.textContent = clock(timeline.duration);
+    lineCount.textContent = `${timeline.lines} 行`;
+    syncGutter();
+    setWarning();
+    draw(follow);
+  }
+
+  function syncGutter() {
+    if (!lineNumbers) return;
+    if (!gutterMirror) {
+      gutterMirror = node("div");
+      gutterMirror.setAttribute("aria-hidden", "true");
+      gutterMirror.style.cssText = "position:absolute;top:0;left:0;height:0;overflow:hidden;visibility:hidden;pointer-events:none;white-space:pre-wrap;overflow-wrap:break-word";
+      editor.parentElement.append(gutterMirror);
+    }
+    const style = getComputedStyle(editor);
+    const width = editor.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight);
+    gutterWidth = editor.clientWidth;
+    gutterMirror.style.width = Math.max(1, width) + "px";
+    for (const key of ["fontFamily", "fontSize", "fontWeight", "fontStyle", "fontVariantNumeric",
+      "lineHeight", "letterSpacing", "wordSpacing", "tabSize"]) {
+      gutterMirror.style[key] = style[key];
+    }
+    const measured = editor.value.split(/\r\n|\r|\n/).slice(0, MAX_LINES)
+      .map((line) => node("div", undefined, line || "\u00a0"));
+    gutterMirror.replaceChildren(...measured);
+    const margin = document.createDocumentFragment();
+    for (const [index, line] of measured.entries()) {
+      const counter = node("span", undefined, String(index + 1));
+      counter.style.display = "block";
+      counter.style.height = line.getBoundingClientRect().height + "px";
+      margin.append(counter);
+    }
+    lineNumbers.replaceChildren(margin);
+    lineNumbers.scrollTop = editor.scrollTop;
+  }
+
+  function input() {
+    if (editor.value.length > MAX_SCRIPT) editor.value = editor.value.slice(0, MAX_SCRIPT);
+    draft.script = editor.value;
+    announcement = "";
+    applyScript(true, false);
+    queueSave();
+  }
+
+  function insertLine(value, mode = "line") {
+    const { selectionStart: start, selectionEnd: end } = editor;
+    const text = editor.value;
+    const lineStart = start ? text.lastIndexOf("\n", start - 1) + 1 : 0;
+    const nextLine = text.indexOf("\n", end);
+    const lineEnd = nextLine === -1 ? text.length : nextLine;
+    const prefix = text.slice(lineStart, start);
+    const insideDialogue = /^\s*[^\[【:：\n]{1,48}[:：]/.test(prefix) && !text.slice(start, end).includes("\n");
+    let replaceStart = start;
+    let replaceEnd = end;
+    let insertion;
+    if (mode === "emoji" && insideDialogue) {
+      insertion = value;
+    } else {
+      replaceStart = lineEnd;
+      replaceEnd = lineEnd;
+      const leading = lineEnd !== lineStart ? "\n" : "";
+      const content = mode === "emoji" ? "[表情] " + value : value;
+      insertion = leading + content;
+    }
+    if (text.length + insertion.length - (replaceEnd - replaceStart) > MAX_SCRIPT) {
+      announcement = "剧本已达到最大长度。";
+      setWarning();
+      return;
+    }
+    const keep = editor.scrollTop;
+    editor.setRangeText(insertion, replaceStart, replaceEnd, "end");
+    editor.focus();
+    editor.scrollTop = keep;
+    input();
+  }
+
+  function stopAudition() {
+    if (!audition) return;
+    const previous = audition;
+    audition = null;
+    previous.element.pause();
+    previous.element.removeAttribute("src");
+    if (previous.dialog?.open) previous.dialog.close();
+    previous.dialog?.remove();
+    previous.element.remove();
+    previous.button.textContent = previous.label;
+    previous.button.setAttribute("aria-pressed", "false");
+  }
+
+  function auditionMedia(asset, button) {
+    const same = audition?.asset === asset;
+    stopAudition();
+    if (same) return;
+    if (running) setPlaying(false);
+    const isVideo = asset.category === "video";
+    const label = isVideo ? "试播" : "试听";
+    const element = node(isVideo ? "video" : "audio");
+    element.src = asset.src;
+    element.volume = 0.7;
+    const pending = { asset, button, element, label };
+    audition = pending;
+    button.textContent = "停止";
+    button.setAttribute("aria-pressed", "true");
+    if (isVideo) {
+      const dialog = node("dialog", "asset-preview-dialog");
+      const heading = node("header", "asset-preview-head");
+      const title = node("h3", "", asset.name);
+      const close = node("button", "button button-small", "关闭");
+      close.type = "button";
+      close.addEventListener("click", stopAudition);
+      heading.append(title, close);
+      element.controls = true;
+      element.playsInline = true;
+      dialog.append(heading, element);
+      dialog.setAttribute("aria-label", asset.name);
+      dialog.addEventListener("close", () => { if (audition === pending) stopAudition(); });
+      pending.dialog = dialog;
+      document.body.append(dialog);
+      dialog.showModal();
+    } else {
+      element.hidden = true;
+      element.dataset.audition = asset.category;
+      document.body.append(element);
+      element.addEventListener("ended", () => { if (audition === pending) stopAudition(); });
+    }
+    element.play().catch(() => {
+      if (audition !== pending || isVideo) return;
+      stopAudition();
+      announcement = "无法播放该音频素材。";
+      setWarning();
+    });
+  }
+
+  function assetButton(label, visual, onInsert, previewImage) {
+    const tile = node("button", "asset-tile");
+    tile.type = "button";
+    tile.title = `插入${label}`;
+    tile.setAttribute("aria-label", `插入${label}`);
+    const icon = node("span", "asset-visual" + (previewImage ? " is-image" : ""));
+    icon.setAttribute("aria-hidden", "true");
+    if (previewImage) {
+      const img = node("img");
+      img.src = visual;
+      img.alt = "";
+      icon.append(img);
+    } else icon.textContent = visual;
+    tile.append(icon, node("span", "asset-label", label));
+    tile.addEventListener("click", onInsert);
+    return tile;
+  }
+
+  function drawGallery() {
+    gallery.dataset.category = assetTab;
+    if (uploadLabel) uploadLabel.textContent = assetTab === "video" ? "添加视频" : MEDIA_GROUPS[assetTab] ? "添加音频" : "添加图片";
+    if (assetTypeNote) assetTypeNote.hidden = true;
+    const categoryButtons = tabs.querySelectorAll("[data-assets]");
+    for (const button of categoryButtons) {
+      const selected = button.dataset.assets === assetTab;
+      button.setAttribute("aria-pressed", String(selected));
+      if (button.getAttribute("role") === "tab") button.setAttribute("aria-selected", String(selected));
+      button.classList.toggle("is-active", selected);
+    }
+    const items = document.createDocumentFragment();
+    const stock = [...STOCK_MEDIA.values()].filter((item) => item.category === assetTab);
+    if (assetTab === "emoji") {
+      for (const [visual, label] of STICKERS) {
+        items.append(assetButton(label, visual, () => insertLine(visual, "emoji")));
+      }
+    } else if (assetTab === "images") {
+      for (const image of [...stock, ...draft.images]) {
+        items.append(assetButton(image.name, image.src || image.data, () => insertLine(`[图片] ${image.id}`), true));
+      }
+    } else {
+      const group = MEDIA_GROUPS[assetTab];
+      const custom = draft.media.map((id) => userMedia.get(id)).filter((item) => item?.category === assetTab);
+      for (const asset of [...stock, ...custom]) {
+        const entry = node("div", "asset-item");
+        entry.dataset.media = assetTab;
+        const tile = assetButton(asset.name, asset.icon || group.icon, () => insertLine(`[${group.command}] ${asset.id}`));
+        const preview = node("button", "asset-audition", assetTab === "video" ? "试播" : "试听");
+        preview.type = "button";
+        preview.title = `${preview.textContent}${asset.name}`;
+        preview.setAttribute("aria-label", preview.title);
+        preview.setAttribute("aria-pressed", "false");
+        preview.addEventListener("click", () => auditionMedia(asset, preview));
+        entry.append(tile, preview);
+        items.append(entry);
+      }
+    }
+    if (!items.childNodes.length) {
+      items.append(node("div", "asset-empty", `添加${assetTab === "images" ? "图片" :
+        assetTab === "video" ? "视频" : "音频"}后，可点击素材插入剧本`));
+    }
+    gallery.replaceChildren(items);
+  }
+
+  function readAsDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error("图片读取失败。"));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function decode(data) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error("浏览器无法打开这张图片。"));
+      img.src = data;
+    });
+  }
+
+  async function prepareImage(file) {
+    if (!/^image\/(?:png|jpeg|webp|gif|avif)$/i.test(file.type) || file.size > 15000000) {
+      throw new Error("请选择 15 MB 以内的 PNG、JPEG、WebP、GIF 或 AVIF。");
+    }
+    let data = await readAsDataUrl(file);
+    const img = await decode(data);
+    if (data.length > MAX_IMAGE_BYTES || Math.max(img.naturalWidth, img.naturalHeight) > 1600) {
+      const scale = Math.min(1, 1000 / Math.max(img.naturalWidth, img.naturalHeight));
+      const canvas = node("canvas");
+      canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+      canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+      data = canvas.toDataURL("image/webp", 0.8);
+    }
+    if (!ART_FORMAT.test(data) || data.length > MAX_IMAGE_BYTES) throw new Error("压缩后的图片仍然过大。");
+    return data;
+  }
+
+  async function addImages(files) {
+    let added = false;
+    const failures = [];
+    for (const file of files) {
+      try {
+        const data = await prepareImage(file);
+        if (draft.images.some((image) => image.data === data)) continue;
+        const next = [...draft.images, {
+          id: "img-" + (typeof crypto.randomUUID === "function" ? crypto.randomUUID() :
+            `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`),
+          name: file.name.slice(0, 90),
+          data,
+        }];
+        draft.images = safeImages(next);
+        added = true;
+      } catch (error) {
+        failures.push(error.message || "图片导入失败。");
+      }
+    }
+    if (added) {
+      queueSave();
+      flush();
+    }
+    announcement = failures[0] || "";
+    setWarning();
+    if (added || !failures.length) {
+      assetTab = "images";
+      drawGallery();
+    }
+  }
+
+  function mediaMime(category, suppliedType, name) {
+    const check = category === "video" ? VIDEO_TYPE : AUDIO_TYPE;
+    if (check.test(suppliedType)) return suppliedType.toLowerCase();
+    const extension = name.split(".").at(-1).toLowerCase();
+    const allowed = category === "video" ? { mp4: "video/mp4", webm: "video/webm" }
+      : { mp3: "audio/mpeg", m4a: "audio/mp4", aac: "audio/aac", mp4: "audio/mp4", wav: "audio/wav",
+        ogg: "audio/ogg", oga: "audio/ogg", opus: "audio/ogg", webm: "audio/webm", flac: "audio/flac" };
+    if (Object.hasOwn(allowed, extension)) return allowed[extension];
+    throw new Error(category === "video" ? "请选择 MP4 或 WebM 视频。" : "请选择常见格式的音频文件。");
+  }
+
+  function mediaDuration(blob, category) {
+    return new Promise((resolve, reject) => {
+      const element = node(category === "video" ? "video" : "audio");
+      const source = URL.createObjectURL(blob);
+      const timer = window.setTimeout(() => finish(), 8000);
+      function finish() {
+        const duration = element.duration;
+        window.clearTimeout(timer);
+        element.onloadedmetadata = element.onerror = null;
+        element.removeAttribute("src");
+        URL.revokeObjectURL(source);
+        if (Number.isFinite(duration) && duration > 0) resolve(duration);
+        else reject(new Error("无法读取此素材的播放长度，请换用常见编码的文件。"));
+      }
+      element.preload = "metadata";
+      element.onloadedmetadata = element.onerror = finish;
+      element.src = source;
+    });
+  }
+
+  function validDuration(category, seconds) {
+    return Number.isFinite(seconds) && seconds > 0 && seconds <= (category === "video" || category === "voice" ? 120 : 900);
+  }
+
+  async function addMedia(files, category) {
+    const added = [];
+    const failures = [];
+    let total = draft.media.reduce((sum, id) => sum + (userMedia.get(id)?.blob.size || 0), 0);
+    for (const file of files) {
+      try {
+        if (draft.media.length + added.length >= MAX_MEDIA_COUNT) throw new Error("这份剧本最多可保存 24 个自定义音视频素材。");
+        if (!file.size || file.size > MAX_MEDIA_ITEM || total + file.size > MAX_MEDIA_TOTAL) {
+          throw new Error("单个音视频素材请控制在 18 MB 以内，合计 44 MB 以内。");
+        }
+        const blob = file.slice(0, file.size, mediaMime(category, file.type, file.name));
+        const duration = await mediaDuration(blob, category);
+        if (!validDuration(category, duration)) throw new Error("请使用 2 分钟以内的语音和视频，或 15 分钟以内的其他音频。");
+        const nonce = typeof crypto.randomUUID === "function" ? crypto.randomUUID() :
+          `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+        added.push({ id: "usr-" + nonce, name: file.name.slice(0, 90), category, duration, blob });
+        total += blob.size;
+      } catch (error) {
+        failures.push(error.message || "音视频素材导入失败。");
+      }
+    }
+    if (added.length) {
+      try {
+        await writeMedia(added);
+        for (const record of added) cacheMedia(record);
+        draft.media = [...draft.media, ...added.map((record) => record.id)];
+        queueSave();
+        flush();
+        drawGallery();
+      } catch (error) {
+        failures.unshift(error.message);
+      }
+    }
+    announcement = failures[0] || "";
+    setWarning();
+  }
+
+  async function addMaterial() {
+    const files = Array.from(material.files);
+    const category = material.dataset.uploadCategory;
+    material.value = "";
+    if (!files.length) return;
+    if (Object.hasOwn(MEDIA_GROUPS, category)) await addMedia(files, category);
+    else await addImages(files);
+  }
+
+  function restorePortableMedia(raw) {
+    if (raw.version !== 2) return [];
+    let total = 0;
+    return (raw.media ?? []).map((record) => {
+      const { data, category, id, duration } = record;
+      if (!Object.hasOwn(MEDIA_GROUPS, category) || !validDuration(category, duration) ||
+          typeof data !== "string" || data.length > Math.ceil(MAX_MEDIA_ITEM / 3) * 4 + 100) {
+        throw new Error("导入文件中的音视频素材格式无效。");
+      }
+      const split = data.indexOf(",");
+      const headers = data.slice(0, split).match(/^data:([a-z0-9/+.-]+);base64$/i);
+      const check = category === "video" ? VIDEO_TYPE : AUDIO_TYPE;
+      const base64 = data.slice(split + 1);
+      if (!headers || !check.test(headers[1]) || !/^[a-z0-9+/]+={0,2}$/i.test(base64)) {
+        throw new Error("导入文件中的音视频数据无效。");
+      }
+      const bytes = typeof Uint8Array.fromBase64 === "function" ? Uint8Array.fromBase64(base64)
+        : Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
+      total += bytes.length;
+      if (!bytes.length || bytes.length > MAX_MEDIA_ITEM || total > MAX_MEDIA_TOTAL) {
+        throw new Error("导入文件的音视频容量超出限制。");
+      }
+      const blob = new Blob([bytes], { type: headers[1] });
+      const name = typeof record.name === "string" ? record.name.trim().slice(0, 90) : "";
+      return { id, name: name || MEDIA_GROUPS[category].label, category, duration, blob };
+    });
+  }
+
+  async function download() {
+    try {
+      const current = snapshot();
+      const media = [];
+      for (const id of current.media) {
+        const record = userMedia.get(id);
+        if (!record) throw new Error("有音视频素材尚未载入，稍后再导出。");
+        const { name, category, duration, blob } = record;
+        media.push({ id, name, category, duration, data: await readAsDataUrl(blob) });
+      }
+      const data = new Blob([JSON.stringify({ ...current, media }, null, 2) + "\n"], { type: "application/json" });
+      const url = URL.createObjectURL(data);
+      const link = node("a");
+      const fileName = (current.title || "剧本").replace(/[<>:"/\\|?*]/g, "-").trim() || "剧本";
+      link.href = url;
+      link.download = fileName + ".json";
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 500);
+    } catch (error) {
+      announcement = error.message || "导出失败。";
+      setWarning();
+    }
+  }
+
+  async function importDraft() {
+    const file = fileInput.files[0];
+    fileInput.value = "";
+    if (!file) return;
+    try {
+      if (file.size > MAX_IMPORT) throw new Error("剧本文件超出 64 MB。");
+      const raw = JSON.parse(await file.text());
+      const candidate = readDraft(raw, true);
+      const records = restorePortableMedia(raw);
+      const alreadyEdited = draft.script !== DEFAULT_SCRIPT || draft.title !== DEFAULT_TITLE || draft.images.length || draft.media.length;
+      if (alreadyEdited && !window.confirm("导入会替换当前剧本和素材。继续导入？")) return;
+      if (records.length) await writeMedia(records);
+      stopAudition();
+      for (const record of records) cacheMedia(record);
+      draft = candidate;
+      scene.value = draft.title;
+      editor.value = draft.script;
+      announcement = "";
+      applyScript();
+      drawGallery();
+      queueSave();
+      flush();
+    } catch (error) {
+      announcement = error instanceof SyntaxError ? "请选择从工作台导出的 JSON 剧本文件。" : error.message;
+      setWarning();
+    }
+  }
+
+  editor.addEventListener("input", input);
+  editor.addEventListener("scroll", () => {
+    if (lineNumbers) lineNumbers.scrollTop = editor.scrollTop;
+  });
+  scene.addEventListener("input", () => {
+    draft.title = scene.value.slice(0, 120);
+    queueSave();
+  });
+  playButton.addEventListener("click", toggle);
+  restartButton.addEventListener("click", () => {
+    setPlaying(false);
+    time = 0;
+    draw();
+  });
+  progress.addEventListener("input", () => {
+    time = +progress.value;
+    if (running) playbackStart = performance.now() - time * 1000;
+    draw();
+    syncPlayback(true);
+  });
+  tabs.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-assets]");
+    if (!button || button.dataset.assets === assetTab) return;
+    stopAudition();
+    assetTab = button.dataset.assets;
+    drawGallery();
+  });
+  const snippets = { message: "角色名：", notification: "[系统] ", pause: "[停顿] 2" };
+  for (const button of document.querySelectorAll("[data-insert]")) {
+    button.addEventListener("click", () => {
+      const snippet = snippets[button.dataset.insert];
+      if (snippet) insertLine(snippet);
+    });
+  }
+  get("upload-material").addEventListener("click", () => {
+    material.dataset.uploadCategory = assetTab;
+    material.accept = assetTab === "video" ? "video/mp4,video/webm,.mp4,.webm"
+      : MEDIA_GROUPS[assetTab] ? "audio/*,.mp3,.wav,.m4a,.aac,.ogg,.opus,.flac,.webm"
+        : "image/png,image/jpeg,image/webp,image/gif,image/avif";
+    material.click();
+  });
+  material.addEventListener("change", addMaterial);
+  get("import-script").addEventListener("click", () => fileInput.click());
+  fileInput.addEventListener("change", importDraft);
+  get("export-script").addEventListener("click", download);
+  window.addEventListener("pagehide", flush);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") flush();
+  });
+
+  load();
+  scene.value = draft.title;
+  scene.maxLength = 120;
+  editor.value = draft.script;
+  editor.maxLength = MAX_SCRIPT;
+  progress.step = "0.01";
+  applyScript();
+  drawGallery();
+  loadMedia();
+  new ResizeObserver(() => {
+    if (gutterWidth !== editor.clientWidth) syncGutter();
+  }).observe(editor);
+  document.fonts?.ready.then(syncGutter);
+})();
+
