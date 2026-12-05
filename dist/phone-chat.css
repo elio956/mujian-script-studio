@@ -110,14 +110,18 @@
   gap: .35em;
 }
 .phone-screen .phone-silent,
-.phone-screen .phone-wifi {
-  position: relative;
+.phone-screen .phone-status-icon {
   display: block;
   flex: none;
-  inline-size: 1em;
-  block-size: 1em;
+}
+.phone-screen .phone-status-icon {
+  inline-size: 1.1em;
+  block-size: 1.1em;
 }
 .phone-screen .phone-silent {
+  position: relative;
+  inline-size: 1em;
+  block-size: 1em;
   background: radial-gradient(circle at center 89%, currentColor 0 .085em, transparent .095em);
 }
 .phone-screen .phone-silent::before {
@@ -138,42 +142,6 @@
   box-shadow: 0 0 0 .07em var(--phone-chrome);
   transform: translate(-50%, -50%) rotate(47deg);
   content: '';
-}
-.phone-screen .phone-status .signal { gap: max(1px, .07em); }
-.phone-screen .phone-status .signal i {
-  inline-size: max(2px, .17em);
-  block-size: .29em;
-  border-radius: .12em;
-}
-.phone-screen .phone-status .signal i:nth-child(2) { block-size: .46em; }
-.phone-screen .phone-status .signal i:nth-child(3) { block-size: .65em; }
-.phone-screen .phone-status .signal i:nth-child(4) { block-size: .83em; opacity: .34; }
-.phone-screen .phone-wifi::before,
-.phone-screen .phone-wifi::after {
-  position: absolute;
-  inset-block-start: .11em;
-  inset-inline-start: 50%;
-  inline-size: 100%;
-  block-size: .72em;
-  border-top: max(1px, .13em) solid currentColor;
-  border-radius: 50%;
-  transform: translateX(-50%);
-  content: '';
-}
-.phone-screen .phone-wifi::after {
-  inset-block-start: .38em;
-  inline-size: 63%;
-  block-size: .46em;
-}
-.phone-screen .phone-wifi i {
-  position: absolute;
-  inset-block-end: .07em;
-  inset-inline-start: 50%;
-  inline-size: max(2px, .17em);
-  block-size: max(2px, .17em);
-  border-radius: 50%;
-  background: currentColor;
-  transform: translateX(-50%);
 }
 .phone-screen .phone-status .battery {
   display: grid;

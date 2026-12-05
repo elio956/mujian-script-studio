@@ -71,9 +71,6 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
 .phone-screen { height: 100%; display: flex; flex-direction: column; overflow: hidden; border-radius: 25px; background: #f1f2ea; }
 .phone-status { display: flex; justify-content: space-between; align-items: center; position: relative; height: 30px; padding: 0 12px; flex: 0 0 30px; background: #f9faf4; font-size: .68rem; line-height: 1; font-weight: 760; letter-spacing: -.02em; color: #1d2b20; }
 .phone-indicators { display: flex; align-items: center; gap: 5px; }
-.signal { display: flex; gap: 1px; align-items: end; }
-.signal i { width: 2px; height: 3px; background: currentColor; border-radius: .5px; }
-.signal i:nth-child(2) { height: 5px; } .signal i:nth-child(3) { height: 7px; } .signal i:nth-child(4) { height: 9px; }
 .battery { position: relative; display: block; width: 16px; height: 8px; padding: 1px; border: 1px solid currentColor; border-radius: 2px; }
 .battery::after { content: ''; position: absolute; width: 1px; height: 3px; background: currentColor; top: 1.5px; right: -2px; }
 .phone-chat-head { min-height: 42px; flex: 0 0 42px; display: grid; grid-template-columns: 18px minmax(0, 1fr) 18px; align-items: center; gap: 6px; text-align: center; padding: 3px 9px 5px; border-bottom: 1px solid #e0e4d7; background: #f9faf4; }
