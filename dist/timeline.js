@@ -137,19 +137,21 @@
       const event = model.events[index];
       const lane = groupByType.get(event.type);
       if (!lane || !Number.isFinite(event.at)) continue;
-      const opensViewer = event.type === "viewMedia";
-      const trim = lane === "visual" && Number.isFinite(event.duration) ? event.trim : undefined;
-      const start = opensViewer ? event.at : (event.typingStart ?? event.at);
-      let end;
-      if (opensViewer) {
-        end = start + event.duration;
-        nextViewer = start;
-      } else if (trim) {
-        end = event.at + event.duration;
-      } else if (loopTypes.has(event.type)) {
-        end = nextLoop.get(event.type) ?? duration;
+      const loopEnd = loopTypes.has(event.type) ? (nextLoop.get(event.type) ?? duration) : undefined;
+      if (loopEnd !== undefined) {
         nextLoop.set(event.type, event.at);
         if (!event.media) continue;
+      }
+      const opensViewer = event.type === "viewMedia";
+      const start = opensViewer ? event.at : (event.typingStart ?? event.at);
+      const clipDuration = event.clipDuration ?? (opensViewer || event.trim ? event.duration : undefined);
+      const hasExplicitEnd = Number.isFinite(clipDuration);
+      const trim = hasExplicitEnd ? event.trim : undefined;
+      let end;
+      if (hasExplicitEnd) {
+        end = event.at + clipDuration;
+      } else if (loopEnd !== undefined) {
+        end = loopEnd;
       } else if (event.media) {
         const mediaDuration = event.media.duration;
         end = event.at + (lane === "visual" ? (event.duration ?? mediaDuration) : mediaDuration);
@@ -160,7 +162,8 @@
       } else {
         end = nextVisual;
       }
-      if (lane === "visual" && !opensViewer && !trim) end = Math.min(end, nextViewer);
+      if (opensViewer) nextViewer = start;
+      else if (lane === "visual" && !hasExplicitEnd) end = Math.min(end, nextViewer);
       if (!opensViewer && (lane === "visual" || lane === "voice" || ["message", "system", "timestamp"].includes(event.type))) {
         nextVisual = start;
       }
@@ -169,7 +172,7 @@
       const seekTo = eventSeekTime(event);
       clips.push({
         lane, label, at: start, seekTo, line: event.line, type: event.type, trim,
-        end: Math.min(duration, Math.max(start + 0.06, end)),
+        end: Math.min(duration, Math.max(hasExplicitEnd ? start : start + 0.06, end)),
       });
     }
     return clips.reverse();
@@ -182,8 +185,16 @@
     return description;
   }
 
+  function placeResizeHandle(handle, clip, end) {
+    const edge = end / duration * 100 + "%";
+    // A zero-length clock still shows a 16px marker, with its grip immediately below.
+    handle.style.left = clip.type === "time"
+      ? `min(100%, max(${edge}, calc(${clip.at / duration * 100}% + 16px)))`
+      : edge;
+  }
+
   function makeResizeHandle(clip, button) {
-    const { trim, label, line, end } = clip;
+    const { trim, label, line, end, type } = clip;
     if (!trim || !Number.isInteger(line) || line < 1) return null;
     const { seconds, min, max } = trim;
     if (![seconds, min, max].every(Number.isFinite)) return null;
@@ -194,11 +205,12 @@
     const handle = element("div", "timeline-resize-handle");
     handle.tabIndex = 0;
     handle.dataset.clipResize = String(line);
+    if (type === "time") handle.dataset.timeResize = "";
     handle.setAttribute("role", "slider");
     handle.setAttribute("aria-label", label + "的停留时间");
     handle.setAttribute("aria-valuemin", String(Math.min(seconds, low / 100)));
     handle.setAttribute("aria-valuemax", String(Math.max(seconds, high / 100)));
-    handle.style.left = end / duration * 100 + "%";
+    placeResizeHandle(handle, clip, end);
     handle.title = "停留 " + resizeValue(handle, seconds) + "，拖动调整";
     button.dataset.clipTrimmable = "";
     resizeHandles.set(handle, { clip, button, handle, seconds, low, high });
@@ -282,7 +294,7 @@
     drag.nextSeconds = boundedSeconds(drag, drag.seconds + delta);
     const end = clip.end + drag.nextSeconds - drag.seconds;
     button.style.width = Math.max(0, end - clip.at) / duration * 100 + "%";
-    handle.style.left = Math.max(clip.at, end) / duration * 100 + "%";
+    placeResizeHandle(handle, clip, Math.max(clip.at, end));
     resizeReadout.textContent = "停留 " + resizeValue(handle, drag.nextSeconds);
     resizeReadout.hidden = false;
   }
@@ -326,7 +338,7 @@
     delete handle.dataset.resizing;
     delete button.dataset.resizing;
     resizeReadout.hidden = true;
-    handle.style.left = clip.end / duration * 100 + "%";
+    placeResizeHandle(handle, clip, clip.end);
     button.style.width = (clip.end - clip.at) / duration * 100 + "%";
     resizeValue(handle, seconds);
     if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);

@@ -175,6 +175,7 @@
                 <h3>群聊对白</h3>
                 <p><code>何川：我还在站台。</code> 在左侧显示何川的消息。<code>我：在原地等我。</code> 在右侧显示我的消息，回放时演出打字和发送。</p>
                 <p>一行写一条事件。按 Enter 换行并选择发送人，按 Shift + Enter 直接换行。点击左侧行号可定位到对应画面。点击「对白与通知」轨道上的片段也能回到对应剧本行。</p>
+                <p>拖动任意片段的右边缘可调整时长，结果随工作台草稿和导出的 JSON 保存。对白、通知、画面和语音的时长会带动后续事件。音乐、音效和环境声可各自调整覆盖范围。</p>
               </section>
               <section class="help-group">
                 <h3>群信息与节奏</h3>
@@ -190,7 +191,6 @@
               <section class="help-group">
                 <h3>附件与查看动作</h3>
                 <p>先写一行角色名，如 <code>何川：</code>，再另起一行写附件。图片用 <code>[图片] stock-platform-still</code>，视频用 <code>[视频] stock-station-cctv</code>，语音用 <code>[语音] stock-radio-platform</code>，表情包用 <code>[表情包] stock-sticker-radio-ok</code>。也可以从素材库插入。</p>
-                <p>拖动「画面素材」里图片、视频或表情包片段的右边缘，后续事件会随停留时长移动。也可在素材行末直接写 <code>[图片] stock-platform-still [停留] 1.10</code>，表示发出图片后留出 1.10 秒再继续。</p>
                 <p><code>&lt;action:click&gt;何川：[图片] stock-platform-still</code> 点开何川已经发送的这张图片。查看视频时使用 <code>[视频]</code> 和对应素材 ID。下一行写 <code>[停顿] 2.50</code>，查看 2.5 秒后回到群聊。</p>
               </section>
               <section class="help-group">

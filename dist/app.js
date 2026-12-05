@@ -6,9 +6,10 @@
   const MAX_LINES = 2500;
   const SCRIPT_COMMAND = /^(?:\[([^\]]+)\]|【([^】]+)】)\s*[:：]?\s*(.*)$/;
   const SCRIPT_SECONDS = /^(\d+(?:\.\d+)?)\s*秒?$/;
-  const VISUAL_HOLD_COMMANDS = new Set(["图片", "表情包", "视频"]);
-  const VISUAL_HOLD_SUFFIX = /\s+(?:\[停留\]|【停留】)\s*[:：]?\s*(.*)$/;
-  const MIN_VISUAL_HOLD = 0.1;
+  const CLIP_HOLD_SUFFIX = /\s+(?:\[停留\]|【停留】)\s*[:：]?\s*(.*)$/;
+  const LEGACY_HOLD_COMMANDS = new Set(["图片", "表情包", "视频"]);
+  const MIN_CLIP_HOLD = 0.1;
+  const MAX_LOOP_HOLD = MAX_LINES * 60;
   const ACTION_LINE = /^(?:(?:我|本人|me)\s*[:：]\s*)?<action:/i;
   const MEDIA_CLICK = /^(?:(?:我|本人|me)\s*[:：]\s*)?<action:click>\s*([^:：]{1,48})[:：]\s*(.+)$/i;
   const MEDIA_PRESS_TIME = 0.22;
@@ -131,7 +132,7 @@
   let draft = {
     title: DEFAULT_TITLE, script: DEFAULT_SCRIPT, images: [], media: [],
     wallpaper: { selected: "default", custom: null }, avatars: new Map(), phoneTheme: "day",
-    typingSpeed: DEFAULT_TYPING_SPEED,
+    typingSpeed: DEFAULT_TYPING_SPEED, clipHolds: new Map(),
   };
   let avatarLibraryView;
   let database;
@@ -167,6 +168,7 @@
   let gutterWidth = 0;
   let gutterEntryLine;
   let locatedScriptLine;
+  let editorEdit;
   const phoneSurfaces = window.MujianPhoneSurfaces.create(phoneScreen, {
     avatar: avatarIdentity,
     drawRow: (event, assets) => drawEvent(event, assets, false),
@@ -252,6 +254,25 @@
     return Number.isFinite(value) && value >= 1 && value <= 2 ? Math.round(value * 10) / 10 : DEFAULT_TYPING_SPEED;
   }
 
+  function readClipHolds(raw, script) {
+    const holds = new Map();
+    if (!Array.isArray(raw)) return holds;
+    const lastLine = Math.min(MAX_LINES, script.split(/\r\n|\r|\n/).length);
+    const types = new Set([
+      "message", "privateMessage", "system", "time", "timestamp", "image", "sticker", "viewMedia",
+      ...Object.keys(MEDIA_GROUPS),
+    ]);
+    const validSeconds = (value) => Number.isFinite(value) && value >= 0 && value <= MAX_LOOP_HOLD;
+    for (const record of raw.slice(0, MAX_LINES)) {
+      const { line, type, seconds, baseline } = record ?? {};
+      if (!Number.isInteger(line) || line < 1 || line > lastLine || holds.has(line) ||
+          !types.has(type) || !validSeconds(seconds) ||
+          baseline !== undefined && (type !== "viewMedia" || !validSeconds(baseline))) continue;
+      holds.set(line, baseline === undefined ? { type, seconds } : { type, seconds, baseline });
+    }
+    return holds;
+  }
+
   function readDraft(raw, portable = false) {
     if ((raw?.version !== 1 && raw?.version !== 2) || typeof raw.title !== "string" || raw.title.length > 120 ||
         typeof raw.script !== "string" || raw.script.length > MAX_SCRIPT) {
@@ -266,14 +287,16 @@
     const avatars = readAvatars(raw.avatars ?? []);
     const phoneTheme = raw.phoneTheme === "night" ? "night" : "day";
     const typingSpeed = validTypingSpeed(raw.typingSpeed);
-    return { title: raw.title, script: raw.script, images: safeImages(raw.images ?? []), media, wallpaper, avatars, phoneTheme, typingSpeed };
+    const clipHolds = readClipHolds(raw.clipHolds, raw.script);
+    return { title: raw.title, script: raw.script, images: safeImages(raw.images ?? []), media, wallpaper, avatars, phoneTheme, typingSpeed, clipHolds };
   }
 
   function snapshot() {
     const { title, script, images, media, wallpaper, phoneTheme, typingSpeed } = draft;
     const avatars = Array.from(draft.avatars, ([speaker, value]) => AVATAR_ID.test(value)
       ? { speaker, assetId: value } : { speaker, data: value });
-    return { version: 2, title, script, images, media, wallpaper, avatars, phoneTheme, typingSpeed };
+    const clipHolds = Array.from(draft.clipHolds, ([line, hold]) => ({ line, ...hold })).sort((a, b) => a.line - b.line);
+    return { version: 2, title, script, images, media, wallpaper, avatars, phoneTheme, typingSpeed, clipHolds };
   }
 
   function openMediaDatabase() {
@@ -451,13 +474,17 @@
     return { stages, end: point, sheet, lastEmoji };
   }
 
-  function visualHoldLimit(media) {
-    return Math.max(60, Math.ceil((media?.duration ?? 0) + 0.2));
+  function holdRange(type, media) {
+    if (MEDIA_GROUPS[type]?.loop) return { min: MIN_CLIP_HOLD, max: MAX_LOOP_HOLD };
+    if (type === "sfx" || type === "voice") return { min: Math.min(MIN_CLIP_HOLD, media.duration), max: media.duration };
+    return { min: type === "time" ? 0 : MIN_CLIP_HOLD, max: Math.max(60, Math.ceil((media?.duration ?? 0) + 0.2)) };
   }
 
   function scheduleScript(steps, clickedVideos) {
     let next = 0.35;
     let playThrough = 0;
+    const loops = [];
+    const activeLoops = new Map();
     for (const event of steps) {
       event.at = next;
       if (event.type === "pause") {
@@ -468,8 +495,13 @@
       const { type, text, speaker, media } = event;
       if (type === "viewMedia") {
         event.openAt = next + MEDIA_PRESS_TIME;
-        const hold = event.hold ?? (event.target.type === "video" ? event.target.media.duration : PHOTO_VIEW_HOLD);
+        const authoredHold = event.hold ?? (event.target.type === "video" ? event.target.media.duration : PHOTO_VIEW_HOLD);
+        event.authoredHold = authoredHold;
+        const max = Math.max(60, Math.ceil(authoredHold));
+        const hold = event.savedViewHold?.baseline === authoredHold
+          ? Math.min(event.savedViewHold.seconds, max) : authoredHold;
         event.duration = MEDIA_PRESS_TIME + hold;
+        event.trim = { seconds: hold, min: 0, max };
         next += event.duration;
         continue;
       }
@@ -486,26 +518,48 @@
         next = event.at;
       }
 
-      if (type === "video" || type === "image" && event.appearance !== "expression") {
-        const defaultHold = type === "video" && !clickedVideos.has(event) ? media.duration + 0.2 : CHAT_ASSET_HOLD;
-        event.duration = event.visualHold ?? defaultHold;
-        event.trim = { seconds: event.duration, min: MIN_VISUAL_HOLD, max: visualHoldLimit(media) };
-        next += event.duration;
+      if (MEDIA_GROUPS[type]?.loop) {
+        const previous = activeLoops.get(type);
+        if (previous) previous.stopAt = next;
+        if (media) {
+          activeLoops.set(type, event);
+          loops.push(event);
+          if (event.clipHold === undefined) playThrough = Math.max(playThrough, next + Math.min(media.duration, 2.5));
+        } else activeLoops.delete(type);
         continue;
       }
-      if (media) {
-        const length = MEDIA_GROUPS[type].loop ? Math.min(media.duration, 2.5) : media.duration;
-        playThrough = Math.max(playThrough, next + length);
-        if (type === "voice") next += media.duration + 0.2;
+      if (type === "voice" || type === "sfx") {
+        event.clipDuration = event.clipHold ?? media.duration;
+        event.trim = { seconds: event.clipDuration, ...holdRange(type, media) };
+        playThrough = Math.max(playThrough, next + event.clipDuration);
+        if (type === "voice") {
+          event.duration = event.clipDuration + 0.2;
+          next += event.duration;
+        }
         continue;
       }
-      if (type === "time" || MEDIA_GROUPS[type]?.loop) continue;
       const readLength = event.emojiParts?.reduce((sum, part) => sum + (part.emoji ? 1 : [...part.text].length), 0) ?? [...text].length;
-      event.duration = type === "message" || type === "privateMessage" ? Math.min(5.8, 1.2 + readLength * 0.083)
-        : type === "system" ? Math.min(4.6, 1.1 + [...text].length * 0.07) : CHAT_ASSET_HOLD;
+      const defaultHold = type === "message" || type === "privateMessage" ? Math.min(5.8, 1.2 + readLength * 0.083)
+        : type === "system" ? Math.min(4.6, 1.1 + [...text].length * 0.07)
+        : type === "time" ? 0
+        : type === "video" && !clickedVideos.has(event) ? media.duration + 0.2 : CHAT_ASSET_HOLD;
+      event.duration = event.clipHold ?? defaultHold;
+      event.trim = { seconds: event.duration, ...holdRange(type, media) };
       next += event.duration;
     }
-    return Math.round((Math.max(next, playThrough) + 0.15) * 100) / 100;
+    for (const event of loops) {
+      if (event.clipHold !== undefined) {
+        playThrough = Math.max(playThrough, Math.min(event.at + event.clipHold, event.stopAt ?? Infinity));
+      }
+    }
+    const duration = Math.round((Math.max(next, playThrough) + 0.15) * 100) / 100;
+    for (const event of loops) {
+      const available = Math.max(0, (event.stopAt ?? duration) - event.at);
+      event.clipDuration = Math.min(event.clipHold ?? available, available);
+      const max = event.stopAt === undefined ? Math.min(MAX_LOOP_HOLD, Math.max(60, duration)) : available;
+      if (max >= MIN_CLIP_HOLD) event.trim = { seconds: event.clipDuration, min: MIN_CLIP_HOLD, max };
+    }
+    return duration;
   }
 
   function attachmentKey(speaker, type, id) {
@@ -537,9 +591,24 @@
     let actor = "我";
     let pendingView;
     let lineNumber;
+    let holdSuffix;
 
     function add(type, text, speaker = "我", mediaAsset = null, appearance = "", expression) {
       const event = { type, text, speaker, media: mediaAsset, line: lineNumber };
+      if (holdSuffix && (mediaAsset || !MEDIA_GROUPS[type])) {
+        const seconds = Number(holdSuffix[1].match(SCRIPT_SECONDS)?.[1]);
+        const { min, max } = holdRange(type, mediaAsset);
+        if (Number.isFinite(seconds) && seconds >= min && seconds <= max) event.clipHold = seconds;
+        else errors.push(`第 ${lineNumber} 行的停留需填写 ${min} 到 ${max} 秒。`);
+      }
+      const saved = draft.clipHolds.get(lineNumber);
+      if (saved?.type === type) {
+        if (type === "viewMedia") event.savedViewHold = saved;
+        else if (mediaAsset || !MEDIA_GROUPS[type]) {
+          const { min, max } = holdRange(type, mediaAsset);
+          event.clipHold = Math.max(min, Math.min(max, saved.seconds));
+        }
+      }
       const isMessage = type === "message" || type === "privateMessage";
       const parts = expression ? [{ text: emojiComposer.symbol(expression), emoji: expression }]
         : isMessage ? emojiComposer.split(text, emojiLookup) : [];
@@ -561,13 +630,17 @@
     }
 
     for (const [index, raw] of lines.slice(0, MAX_LINES).entries()) {
-      const line = raw.trim();
-      if (!line) continue;
+      const original = raw.trim();
+      if (!original) continue;
       lineNumber = index + 1;
-      const command = line.match(SCRIPT_COMMAND);
-      const verb = command && (command[1] || command[2]).trim();
+      const originalCommand = original.match(SCRIPT_COMMAND);
+      const verb = originalCommand && (originalCommand[1] || originalCommand[2]).trim();
+      const isAction = ACTION_LINE.test(original);
+      holdSuffix = !isAction && LEGACY_HOLD_COMMANDS.has(verb) ? original.match(CLIP_HOLD_SUFFIX) : null;
+      const line = holdSuffix ? original.slice(0, holdSuffix.index) : original;
+      const command = holdSuffix ? line.match(SCRIPT_COMMAND) : originalCommand;
       if (verb !== "停顿") pendingView = undefined;
-      if (ACTION_LINE.test(line)) {
+      if (isAction) {
         const action = line.match(MEDIA_CLICK);
         const attachment = action?.[2].match(SCRIPT_COMMAND);
         const kind = attachment && (attachment[1] || attachment[2]).trim();
@@ -591,10 +664,7 @@
         continue;
       }
       if (command) {
-        const content = command[3];
-        const holdSuffix = VISUAL_HOLD_COMMANDS.has(verb) ? content.match(VISUAL_HOLD_SUFFIX) : null;
-        const value = (holdSuffix ? content.slice(0, holdSuffix.index) : content).trim();
-        let assetEvent;
+        const value = command[3].trim();
         if (verb === "群名") {
           group = value || group;
         } else if (verb === "人数") {
@@ -652,29 +722,20 @@
           }
         } else if (verb === "表情包") {
           const asset = assets.get(value);
-          if (asset?.kind === "sticker" || asset?.category === "stickers") assetEvent = add("image", value, actor, null, "sticker");
+          if (asset?.kind === "sticker" || asset?.category === "stickers") add("image", value, actor, null, "sticker");
           else if (value) errors.push(`第 ${index + 1} 行的表情包已不可用，请从素材库重新插入。`);
         } else if (verb === "图片") {
-          if (assets.has(value)) assetEvent = add("image", value, actor);
+          if (assets.has(value)) add("image", value, actor);
           else if (value) errors.push(`第 ${index + 1} 行的图片已不可用，请从素材区重新插入。`);
         } else if (MEDIA_COMMANDS.has(verb)) {
           const type = MEDIA_COMMANDS.get(verb);
           const asset = lookupMedia(value);
           if (value === "停止" && MEDIA_GROUPS[type].loop) add(type, value);
-          else if (asset?.category === type) assetEvent = add(type, value, actor, asset);
+          else if (asset?.category === type) add(type, value, actor, asset);
           else if (value) errors.push(`第 ${index + 1} 行的${MEDIA_GROUPS[type].label}已不可用，请从素材库重新插入。`);
         } else {
           add("message", line, "我");
           actor = "我";
-        }
-        if (assetEvent && holdSuffix) {
-          const seconds = Number(holdSuffix[1].match(SCRIPT_SECONDS)?.[1]);
-          const max = visualHoldLimit(assetEvent.media);
-          if (!Number.isFinite(seconds) || seconds < MIN_VISUAL_HOLD || seconds > max) {
-            errors.push(`第 ${lineNumber} 行的素材停留需填写 ${MIN_VISUAL_HOLD} 到 ${max} 秒。`);
-          } else {
-            assetEvent.visualHold = seconds;
-          }
         }
         continue;
       }
@@ -690,6 +751,9 @@
     }
     if (lines.length > MAX_LINES) errors.push(`预览会显示前 ${MAX_LINES} 行。`);
     const duration = scheduleScript(steps, clickedVideos);
+    for (const view of views) {
+      if (view.savedViewHold && view.savedViewHold.baseline !== view.authoredHold) draft.clipHolds.delete(view.line);
+    }
     const phoneHistory = window.MujianPhoneSurfaces.history(events, sceneTime, characterName, isOwn);
     const avatarCharacters = [...new Set([...members, ...events
       .filter(event => event.type === "privateMessage").map(event => event.recipient ?? event.speaker)])];
@@ -749,7 +813,7 @@
       const imageClass = event.appearance === "sticker" ? "chat-pack-image" : "chat-image";
       Object.assign(info, { kind: "image", name: asset.name, src: asset.src || asset.data, imageClass, clickable: !event.appearance });
     } else if (event.type === "voice") {
-      Object.assign(info, { kind: "voice", name: event.media.name, duration: Math.ceil(event.media.duration) });
+      Object.assign(info, { kind: "voice", name: event.media.name, duration: Math.ceil(event.clipDuration ?? event.media.duration) });
     } else if (event.type === "video") {
       Object.assign(info, { kind: "video", name: event.media.name, src: event.media.src, imageClass: "chat-video", clickable: true });
     } else {
@@ -993,9 +1057,9 @@
     for (const event of timeline.audioEvents) {
       if (event.at > time) break;
       if (MEDIA_GROUPS[event.type].loop) {
-        if (event.media) desired.set(event.type, event);
+        if (event.media && time - event.at < event.clipDuration) desired.set(event.type, event);
         else desired.delete(event.type);
-      } else if (time - event.at < event.media.duration) {
+      } else if (time - event.at < event.clipDuration) {
         desired.set(event, event);
         duck = true;
       }
@@ -1223,11 +1287,50 @@
     }
   });
 
-  function input(script = editor.value, keepPlayback = false) {
+  function legacyClipHoldText(line) {
+    const command = line.trim().match(SCRIPT_COMMAND);
+    const verb = command && (command[1] || command[2]).trim();
+    return LEGACY_HOLD_COMMANDS.has(verb) ? line.match(CLIP_HOLD_SUFFIX)?.[1]?.trim() : undefined;
+  }
+
+  function remapClipHolds(script, edit) {
+    const holds = draft.clipHolds;
+    if (!holds.size || draft.script === script) return holds;
+    const oldLines = draft.script.split(/\r\n|\r|\n/);
+    const newLines = script.split(/\r\n|\r|\n/);
+    if (oldLines.length === newLines.length && oldLines.every((line, index) => line === newLines[index])) return holds;
+    if (edit?.source !== oldLines.join("\n")) edit = undefined;
+    if (edit?.replaceAll) return new Map();
+
+    let first = 0;
+    let oldEnd = oldLines.length;
+    let newEnd = newLines.length;
+    const prefixLimit = Math.min(oldEnd, newEnd, edit?.completePrefix ?? Infinity);
+    while (first < prefixLimit && oldLines[first] === newLines[first]) first++;
+    while (oldEnd > first && newEnd > first && oldLines[oldEnd - 1] === newLines[newEnd - 1]) {
+      oldEnd--;
+      newEnd--;
+    }
+    const keepEditedLine = oldEnd === first + 1 && newEnd === first + 1 && newLines[first].trim() &&
+      legacyClipHoldText(oldLines[first]) === legacyClipHoldText(newLines[first]);
+    const updated = new Map();
+    for (const [line, hold] of holds) {
+      if (line <= first || keepEditedLine && line === first + 1) {
+        updated.set(line, hold);
+      } else if (line > oldEnd) {
+        const shifted = line + newEnd - oldEnd;
+        if (shifted <= MAX_LINES) updated.set(shifted, hold);
+      }
+    }
+    return updated;
+  }
+
+  function input(script = editor.value, keepPlayback = false, edit) {
     if (script.length > MAX_SCRIPT) {
       script = script.slice(0, MAX_SCRIPT);
       editor.value = script;
     }
+    draft.clipHolds = remapClipHolds(script, edit);
     draft.script = script;
     announcement = "";
     const wasRunning = running;
@@ -1244,30 +1347,16 @@
     const seconds = Math.max(event.trim.min, Math.min(event.trim.max, requested));
     if (Math.abs(seconds - event.trim.seconds) < 0.005) return;
 
-    // Keep the source line endings and replace only the dwell modifier.
-    const normalize = (text) => text.replace(/\r\n?/g, "\n");
-    const script = normalize(draft.script) === editor.value ? draft.script : editor.value;
-    const lines = script.split(/(\r\n|\r|\n)/);
-    const lineIndex = (event.line - 1) * 2;
-    const raw = lines[lineIndex];
-    const line = raw.trimEnd();
-    const suffixStart = line.match(VISUAL_HOLD_SUFFIX)?.index ?? line.length;
-    const suffix = ` [停留] ${seconds.toFixed(2)}`;
-    lines[lineIndex] = line.slice(0, suffixStart) + suffix + raw.slice(line.length);
-    const next = lines.join("");
-    if (next.length > MAX_SCRIPT) {
-      announcement = "剧本已达到最大长度。";
-      setWarning();
-      return;
+    const timing = { type: event.type, seconds };
+    if (event.type === "viewMedia") timing.baseline = event.authoredHold;
+    draft.clipHolds.set(event.line, timing);
+    if (Number.isFinite(event.duration)) {
+      const end = event.at + event.duration;
+      const delta = seconds - event.trim.seconds;
+      if (time >= end) time = Math.max(event.at, time + delta);
+      else time = Math.min(time, end + delta);
     }
-
-    const start = normalize(lines.slice(0, lineIndex).join("")).length;
-    const scroll = editor.scrollTop;
-    editor.setRangeText(suffix, start + suffixStart, start + line.length, "preserve");
-    editor.scrollTop = scroll;
-    if (time >= event.at + event.duration) time += seconds - event.duration;
-    else time = Math.min(time, event.at + seconds);
-    input(next, true);
+    input(draft.script, true);
   });
 
   function writeGroupDirective(verb, value) {
@@ -1858,7 +1947,7 @@
       const records = restorePortableMedia(raw);
       const alreadyEdited = draft.script !== DEFAULT_SCRIPT || draft.title !== DEFAULT_TITLE || draft.images.length ||
         draft.media.length || draft.wallpaper.selected !== "default" || draft.wallpaper.custom || draft.avatars.size ||
-        draft.phoneTheme !== "day" || draft.typingSpeed !== DEFAULT_TYPING_SPEED;
+        draft.phoneTheme !== "day" || draft.typingSpeed !== DEFAULT_TYPING_SPEED || draft.clipHolds.size;
       if (alreadyEdited && !window.confirm("导入会替换当前剧本和素材。继续导入？")) return;
       if (records.length) await writeMedia(records);
       stopAudition();
@@ -1877,7 +1966,23 @@
     }
   }
 
-  editor.addEventListener("input", () => input());
+  editor.addEventListener("beforeinput", (event) => {
+    const { value, selectionStart, selectionEnd } = editor;
+    const from = event.inputType === "deleteContentBackward" && selectionStart === selectionEnd
+      ? Math.max(0, selectionStart - 1) : selectionStart;
+    const atLineEnd = from === value.length || value[from] === "\n";
+    // The selection disambiguates edits around identical adjacent lines.
+    editorEdit = {
+      source: value,
+      completePrefix: value.slice(0, from).split("\n").length - (atLineEnd ? 0 : 1),
+      replaceAll: selectionStart === 0 && selectionEnd === value.length,
+    };
+  });
+  editor.addEventListener("input", () => {
+    const edit = editorEdit;
+    editorEdit = undefined;
+    input(editor.value, false, edit);
+  });
   groupName.addEventListener("click", () => {
     editingGroupDraft = draft;
     groupInput.value = timeline.group;

@@ -243,8 +243,26 @@
   pointer-events: none;
 }
 
-.timeline-field:has(.timeline-clip[data-time-marker]) { min-height: 34px; }
-.timeline-field:has(.timeline-clip[data-time-marker]) .timeline-clip:not([data-time-marker]) { top: 12px; bottom: 3px; }
+.timeline-field:has(.timeline-clip[data-time-marker]) {
+  --stacked-clip-top: 12px;
+  min-height: 34px;
+}
+.timeline-field:has(.timeline-resize-handle[data-time-resize]) {
+  --stacked-clip-top: 22px;
+  min-height: 44px;
+}
+.timeline-field:has(.timeline-clip[data-time-marker]) :is(.timeline-clip:not([data-time-marker]), .timeline-resize-handle:not([data-time-resize])) {
+  top: var(--stacked-clip-top);
+  bottom: 3px;
+}
+.timeline-resize-handle[data-time-resize] {
+  top: 11px;
+  bottom: auto;
+  height: 10px;
+  border: 1px solid var(--clip-border);
+  border-radius: 2px;
+}
+.timeline-resize-handle[data-time-resize]::after { height: 6px; }
 
 .timeline-clip[data-time-marker] {
   display: grid;
