@@ -20,7 +20,17 @@
 .phone-screen .phone-media-viewer-stage {
   position: absolute;
   inset: 0;
+  overflow: hidden;
 }
+
+.phone-screen .phone-media-viewer[data-zoom-selecting] .phone-media-viewer-stage { cursor: crosshair; }
+
+.phone-screen .phone-media-viewer[data-media-viewer-mode='manual'][data-media-viewer-kind='image']:not([data-zoom-selecting]) .phone-media-viewer-stage {
+  cursor: var(--manual-zoom-cursor, zoom-in);
+  touch-action: manipulation;
+}
+
+.phone-screen .phone-media-viewer[data-manual-zoomed] { --manual-zoom-cursor: zoom-out; }
 
 .phone-screen .phone-media-viewer-content {
   display: block;
@@ -28,6 +38,8 @@
   height: 100%;
   object-fit: contain;
 }
+
+.phone-screen img.phone-media-viewer-content { transform-origin: 0 0; }
 
 .phone-screen .phone-media-viewer-status {
   z-index: 1;

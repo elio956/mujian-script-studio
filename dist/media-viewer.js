@@ -1,4 +1,50 @@
 (() => {
+  const DOUBLE_TAP_WINDOW = 450;
+  const DOUBLE_TAP_DISTANCE = 24;
+
+  function clamp(value, min, max) {
+    return Math.min(max, Math.max(min, value));
+  }
+
+  function fitImage(image, width, height) {
+    if (!image.naturalWidth || !image.naturalHeight || !width || !height) return null;
+    const fit = Math.min(width / image.naturalWidth, height / image.naturalHeight);
+    const fittedWidth = image.naturalWidth * fit;
+    const fittedHeight = image.naturalHeight * fit;
+    return {
+      x: (width - fittedWidth) / 2,
+      y: (height - fittedHeight) / 2,
+      width: fittedWidth,
+      height: fittedHeight,
+    };
+  }
+
+  function ease(elapsed, duration) {
+    if (elapsed < 0) return 0;
+    if (duration <= 0) return 1;
+    const t = clamp(elapsed / duration, 0, 1);
+    return t * t * (3 - 2 * t);
+  }
+
+  function zoomProgress(elapsed, zoom) {
+    const start = Math.max(0, zoom.offset ?? 0);
+    const duration = Math.max(0, zoom.duration ?? 0);
+    if (Number.isFinite(zoom.returnAt)) {
+      const returnAt = Math.max(start + duration, zoom.returnAt);
+      if (elapsed >= returnAt) return 1 - ease(elapsed - returnAt, zoom.returnDuration ?? duration);
+    }
+    return ease(elapsed - start, duration);
+  }
+
+  function translationForFocus(origin, length, viewportLength, focus, scale) {
+    const scaledLength = length * scale;
+    const centered = (viewportLength - scaledLength) / 2;
+    const position = scaledLength <= viewportLength
+      ? centered
+      : clamp(viewportLength / 2 - focus * scaledLength, viewportLength - scaledLength, 0);
+    return position - origin * scale;
+  }
+
   function create(screen, { onClose } = {}) {
     const document = screen.ownerDocument;
     const viewer = document.createElement("section");
@@ -21,6 +67,81 @@
     screen.append(viewer);
 
     let active = null;
+    let zoomSelection = null;
+
+    function updateSelectionCursor() {
+      viewer.toggleAttribute("data-zoom-selecting", Boolean(zoomSelection && active?.kind === "image" && !active.failed));
+    }
+
+    function syncImage(session) {
+      const { media, zoom, elapsed } = session;
+      const progress = zoom && Number.isFinite(zoom.x) && Number.isFinite(zoom.y) &&
+        Number.isFinite(zoom.scale) && zoom.scale > 1 && !zoomSelection && zoomProgress(elapsed, zoom);
+      let transform = "";
+      if (progress > 0) {
+        const width = stage.clientWidth;
+        const height = stage.clientHeight;
+        const fit = fitImage(media, width, height);
+        if (fit) {
+          const scale = 1 + (zoom.scale - 1) * progress;
+          const x = translationForFocus(fit.x, fit.width, width, clamp(zoom.x, 0, 1), scale);
+          const y = translationForFocus(fit.y, fit.height, height, clamp(zoom.y, 0, 1), scale);
+          transform = `matrix(${scale}, 0, 0, ${scale}, ${x}, ${y})`;
+        }
+      }
+      if (media.style.transform !== transform) media.style.transform = transform;
+    }
+
+    function setZoomSelection(handler) {
+      zoomSelection = typeof handler === "function" ? handler : null;
+      updateSelectionCursor();
+      if (active?.kind === "image") {
+        if (zoomSelection) active.previousTap = undefined;
+        syncImage(active);
+      }
+    }
+
+    function pointInFittedImage(event, image) {
+      const bounds = stage.getBoundingClientRect();
+      const fit = fitImage(image, bounds.width, bounds.height);
+      if (!fit) return null;
+      const x = (event.clientX - bounds.left - fit.x) / fit.width;
+      const y = (event.clientY - bounds.top - fit.y) / fit.height;
+      return x >= 0 && x <= 1 && y >= 0 && y <= 1 ? { x, y } : null;
+    }
+
+    stage.addEventListener("click", (event) => {
+      const session = active;
+      if (session?.kind !== "image" || session.failed) return;
+      if (zoomSelection) {
+        const point = pointInFittedImage(event, session.media);
+        if (point) zoomSelection(point);
+        return;
+      }
+      if (session.mode !== "manual") return;
+
+      const zoomed = Boolean(session.zoom);
+      const point = zoomed ? null : pointInFittedImage(event, session.media);
+      if (!zoomed && !point) {
+        session.previousTap = undefined;
+        return;
+      }
+      const tap = { x: event.clientX, y: event.clientY, time: performance.now() };
+      const previous = session.previousTap;
+      if (!previous || tap.time - previous.time > DOUBLE_TAP_WINDOW ||
+        Math.hypot(tap.x - previous.x, tap.y - previous.y) > DOUBLE_TAP_DISTANCE) {
+        session.previousTap = tap;
+        return;
+      }
+      session.previousTap = undefined;
+      session.zoom = zoomed ? undefined : { ...point, scale: 2 };
+      viewer.toggleAttribute("data-manual-zoomed", !zoomed);
+      syncImage(session);
+    });
+
+    new ResizeObserver(() => {
+      if (active?.kind === "image") syncImage(active);
+    }).observe(stage);
 
     function close() {
       if (!active) return;
@@ -28,6 +149,8 @@
       const restoreFocus = focusBefore?.isConnected && viewer.contains(document.activeElement);
       active = null;
       viewer.hidden = true;
+      updateSelectionCursor();
+      viewer.removeAttribute("data-manual-zoomed");
       delete viewer.dataset.mediaViewerMode;
       delete viewer.dataset.mediaViewerKind;
       stage.replaceChildren();
@@ -121,11 +244,15 @@
         }
       } else {
         media.alt = name;
+        media.addEventListener("load", () => {
+          if (active === session) syncImage(session);
+        });
       }
 
       media.addEventListener("error", () => {
         if (active !== session) return;
         session.failed = true;
+        updateSelectionCursor();
         media.hidden = true;
         status.textContent = kind === "video" ? "无法播放视频" : "无法打开图片";
         status.hidden = false;
@@ -135,6 +262,7 @@
       viewer.setAttribute("aria-label", name);
       viewer.dataset.mediaViewerMode = mode;
       viewer.dataset.mediaViewerKind = kind;
+      updateSelectionCursor();
       viewer.hidden = false;
       media.src = src;
       if (mode === "manual") {
@@ -164,11 +292,14 @@
         close();
         return;
       }
+      session.elapsed = Number.isFinite(state.elapsed) ? Math.max(0, state.elapsed) : 0;
       if (session.kind === "video") {
-        session.elapsed = Number.isFinite(state.elapsed) ? Math.max(0, state.elapsed) : 0;
         session.playing = Boolean(state.playing);
         session.seek = Boolean(state.seek);
         syncVideo(session);
+      } else {
+        session.zoom = state.zoom;
+        syncImage(session);
       }
     }
 
@@ -176,6 +307,7 @@
       open,
       close,
       render,
+      setZoomSelection,
       get isManual() { return active?.mode === "manual"; },
     };
   }

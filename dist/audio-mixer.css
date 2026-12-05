@@ -1,0 +1,73 @@
+.timeline-head:has(> .audio-mixer) { position: relative; }
+
+.audio-mixer { flex: none; }
+
+.audio-mixer-toggle {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 30px;
+  list-style: none;
+  font-size: .81rem;
+  cursor: pointer;
+}
+
+.audio-mixer-toggle::-webkit-details-marker { display: none; }
+
+.audio-mixer[open] .audio-mixer-toggle {
+  border-color: var(--focus);
+  background: var(--hover, #e6eede);
+}
+
+.audio-mixer-panel {
+  position: absolute;
+  z-index: 12;
+  inset-block-start: calc(100% + 6px);
+  inset-inline-start: 13px;
+  display: grid;
+  gap: 5px;
+  inline-size: min(295px, calc(100% - 26px));
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--paper);
+  box-shadow: 0 10px 26px #13241f38;
+}
+
+.audio-mixer-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 4ch;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 28px;
+  color: var(--ink);
+  font-size: .82rem;
+}
+
+.audio-mixer-row label { white-space: nowrap; }
+
+.audio-mixer-row input {
+  inline-size: 100%;
+  min-inline-size: 0;
+  block-size: 25px;
+  margin: 0;
+  accent-color: var(--timeline-playhead, var(--focus));
+}
+
+.audio-mixer-row output {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+@media (min-width: 641px) and (max-width: 760px) {
+  .timeline-head:has(> .audio-mixer) {
+    flex-wrap: wrap;
+    padding-block-start: 8px;
+    row-gap: 0;
+  }
+  .timeline-head:has(> .audio-mixer) .preview-controls {
+    flex-basis: 100%;
+    justify-content: stretch;
+  }
+  .timeline-head:has(> .audio-mixer) #preview-progress { flex: 1; }
+}

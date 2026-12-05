@@ -41,6 +41,7 @@
     video: { command: "视频", label: "监控与镜头", icon: "▣", gain: 0.65 },
   };
   const AUDIO_FILTERS = new Set(["bgm", "sfx", "ambience", "voice"]);
+  const DEFAULT_AUDIO_LEVELS = Object.fromEntries([...AUDIO_FILTERS].map((type) => [type, MEDIA_GROUPS[type].gain]));
   const MEDIA_COMMANDS = new Map(Object.entries(MEDIA_GROUPS).map(([kind, group]) => [group.command, kind]));
   const STOCK_MEDIA = new Map([window.STUDIO_STOCK_MEDIA, window.STUDIO_CURATED_AUDIO]
     .filter(Array.isArray).flat()
@@ -50,6 +51,7 @@
       /^\.?\/?media\/[a-z0-9_.\-/]+$/i.test(item.src) && !item.src.includes("..") &&
       (item.category === "images" || item.category === "stickers" || (Number.isFinite(item.duration) && item.duration > 0)))
     .map((item) => [item.id, item]));
+  const STOCK_PICTURES = [...STOCK_MEDIA.values()].filter((item) => item.category === "images");
   const AVATAR_LIBRARY = new Map((window.MujianAvatarAssets ?? []).map((item) => [item.id, item.src]));
   const DEFAULT_AVATAR_IDS = [...AVATAR_LIBRARY.keys()].filter((id) => id.startsWith("avatar-xhs-")).sort();
   const DEFAULT_TITLE = "第一幕 · 六分钟后";
@@ -133,9 +135,12 @@
   const cropSticker = get("crop-sticker");
   const assetTypeNote = get("asset-type-note");
   const fileInput = get("import-file");
+  const exportVideoButton = get("export-video");
+  const exportVideoStatus = get("video-export-status");
 
   let draft = {
     title: DEFAULT_TITLE, script: DEFAULT_SCRIPT, images: [], media: [],
+    imageLibrary: { order: [], stock: new Map() }, pictureZooms: new Map(), audioLevels: { ...DEFAULT_AUDIO_LEVELS },
     wallpaper: { selected: "default", custom: null }, avatars: new Map(), phoneTheme: "day",
     typingSpeed: DEFAULT_TYPING_SPEED, clipHolds: new Map(),
   };
@@ -148,10 +153,29 @@
   const mediaViewer = window.MujianMediaViewer.create(phoneScreen, {
     onClose({ key, mode }) {
       if (mode === "scripted") dismissedView = key;
+      manualPictureView = undefined;
+      closeZoomEditor();
+      updateZoomAvailability();
     },
   });
+  const imageLibraryControls = window.MujianImageLibrary.create(gallery, {
+    onDelete: deletePicture, onRename: renamePicture, onMove: movePicture,
+  });
+  const zoomEditor = window.MujianImageZoomEditor.create(get("preview-title").closest(".preview-panel"), {
+    onEdit: editPictureZoom, onSave: savePictureZoom, onCancel: cancelPictureZoom,
+    onRemove: () => savePictureZoom(null),
+  });
+  const videoExporter = window.MujianVideoExport.create(phoneScreen, {
+    onInterruption(error) {
+      if (videoExport) endVideoExport(videoExport, error.message, true);
+    },
+  });
+  const audioMixer = window.MujianAudioMixer.create(get("timeline-title"), { onChange: setAudioLevel });
+  let videoExport;
   let activeView;
   let dismissedView;
+  let manualPictureView;
+  let editingPictureView;
   let pressedAttachment;
   let audition;
   let timeline;
@@ -226,6 +250,45 @@
     });
   }
 
+  function readImageLibrary(raw, images) {
+    const stock = new Map();
+    for (const record of Array.isArray(raw?.stock) ? raw.stock : []) {
+      if (STOCK_MEDIA.get(record?.id)?.category !== "images") continue;
+      const name = typeof record.name === "string" ? record.name.trim().slice(0, 90) : "";
+      const hidden = record.hidden === true;
+      if (name || hidden) stock.set(record.id, { name, hidden });
+    }
+    const ids = new Set([
+      ...STOCK_PICTURES.filter((item) => !stock.get(item.id)?.hidden).map((item) => item.id),
+      ...images.filter((image) => !image.kind).map((image) => image.id),
+    ]);
+    const order = Array.isArray(raw?.order) ? [...new Set(raw.order.filter((id) => ids.has(id)))] : [];
+    return { order, stock };
+  }
+
+  function readPictureZooms(raw, script) {
+    const zooms = new Map();
+    if (!Array.isArray(raw)) return zooms;
+    const lineCount = Math.min(MAX_LINES, script.split(/\r\n|\r|\n/).length);
+    for (const entry of raw.slice(0, lineCount)) {
+      const { line, id, speaker, x, y, scale, offset, duration, returnToFit } = entry ?? {};
+      if (!Number.isInteger(line) || line < 1 || line > lineCount ||
+          typeof id !== "string" || typeof speaker !== "string" ||
+          ![x, y, scale, offset, duration].every(Number.isFinite) ||
+          x < 0 || x > 1 || y < 0 || y > 1 || scale < 1.2 || scale > 5 ||
+          offset < 0 || offset > MAX_LOOP_HOLD || duration <= 0 || duration > MAX_LOOP_HOLD) continue;
+      zooms.set(line, { id, speaker, x, y, scale, offset, duration, returnToFit: returnToFit === true });
+    }
+    return zooms;
+  }
+
+  function readAudioLevels(raw) {
+    return Object.fromEntries([...AUDIO_FILTERS].map((type) => {
+      const level = raw?.[type];
+      return [type, Number.isFinite(level) && level >= 0 && level <= 1 ? level : DEFAULT_AUDIO_LEVELS[type]];
+    }));
+  }
+
   function readWallpaper(raw) {
     const custom = raw?.custom == null ? null : safeImages([{ ...raw.custom, id: "wallpaper" }])[0];
     const selected = WALLPAPERS.has(raw?.selected) || (raw?.selected === "custom" && custom)
@@ -295,15 +358,22 @@
     const phoneTheme = raw.phoneTheme === "night" ? "night" : "day";
     const typingSpeed = validTypingSpeed(raw.typingSpeed);
     const clipHolds = readClipHolds(raw.clipHolds, raw.script);
-    return { title: raw.title, script: raw.script, images: safeImages(raw.images ?? []), media, wallpaper, avatars, phoneTheme, typingSpeed, clipHolds };
+    const images = safeImages(raw.images ?? []);
+    const imageLibrary = readImageLibrary(raw.imageLibrary, images);
+    const pictureZooms = readPictureZooms(raw.pictureZooms, raw.script);
+    const audioLevels = readAudioLevels(raw.audioLevels);
+    return { title: raw.title, script: raw.script, images, imageLibrary, media, wallpaper, avatars, phoneTheme, typingSpeed, clipHolds, pictureZooms, audioLevels };
   }
 
   function snapshot() {
-    const { title, script, images, media, wallpaper, phoneTheme, typingSpeed } = draft;
+    const { title, script, images, media, wallpaper, phoneTheme, typingSpeed, audioLevels } = draft;
     const avatars = Array.from(draft.avatars, ([speaker, value]) => AVATAR_ID.test(value)
       ? { speaker, assetId: value } : { speaker, data: value });
     const clipHolds = Array.from(draft.clipHolds, ([line, hold]) => ({ line, ...hold })).sort((a, b) => a.line - b.line);
-    return { version: 2, title, script, images, media, wallpaper, avatars, phoneTheme, typingSpeed, clipHolds };
+    const { order, stock } = draft.imageLibrary;
+    const imageLibrary = { order, stock: Array.from(stock, ([id, record]) => ({ id, ...record })) };
+    const pictureZooms = Array.from(draft.pictureZooms, ([line, zoom]) => ({ line, ...zoom }));
+    return { version: 2, title, script, images, imageLibrary, media, wallpaper, avatars, phoneTheme, typingSpeed, clipHolds, pictureZooms, audioLevels };
   }
 
   function openMediaDatabase() {
@@ -585,7 +655,8 @@
     const members = new Set();
     const assets = new Map(draft.images.map((image) => [image.id, image]));
     for (const item of STOCK_MEDIA.values()) {
-      if (item.category === "images" || item.category === "stickers") assets.set(item.id, item);
+      if (item.category === "images") assets.set(item.id, stockPicture(item));
+      else if (item.category === "stickers") assets.set(item.id, item);
     }
     const emojiList = emojiComposer.assetList(STICKERS, draft.images);
     const emojiLookup = new Map(emojiList.map(item => [item.id, item]));
@@ -666,6 +737,8 @@
         const media = target.media ?? assets.get(id);
         pendingView = add("viewMedia", media.name, target.speaker);
         pendingView.target = target;
+        const savedZoom = draft.pictureZooms.get(lineNumber);
+        if (type === "image" && savedZoom?.id === id && savedZoom.speaker === target.speaker) pendingView.zoom = savedZoom;
         views.push(pendingView);
         if (type === "video") clickedVideos.add(target);
         continue;
@@ -849,6 +922,79 @@
     if (button) button.dataset.mediaTap = "true";
   }
 
+  function zoomPlayback(view, zoom) {
+    if (!zoom) return;
+    const hold = view.at + view.duration - view.openAt;
+    const endHold = zoom.returnToFit ? Math.min(0.5, hold * 0.15) : 0;
+    const minPhase = Math.min(0.1, hold / 4);
+    const offset = Math.min(zoom.offset, hold - endHold - minPhase * (zoom.returnToFit ? 2 : 1));
+    const available = hold - endHold - offset;
+    const duration = Math.min(zoom.duration, zoom.returnToFit ? available / 2 : available);
+    if (!zoom.returnToFit) return { ...zoom, offset, duration };
+    return { ...zoom, offset, duration, returnAt: hold - endHold - duration, returnDuration: duration };
+  }
+
+  function currentPictureView() {
+    if (mediaViewer.isManual) return manualPictureView;
+    if (activeView?.target.type === "image" && activeView !== dismissedView && time >= activeView.openAt) return activeView;
+  }
+
+  function updateZoomAvailability() {
+    const view = currentPictureView();
+    zoomEditor.setAvailable(Boolean(view && !running));
+    if (editingPictureView && editingPictureView !== view) closeZoomEditor();
+  }
+
+  function closeZoomEditor() {
+    if (!editingPictureView) return;
+    editingPictureView = undefined;
+    mediaViewer.setZoomSelection(null);
+    zoomEditor.close();
+  }
+
+  function editPictureZoom() {
+    const view = currentPictureView();
+    if (!view || running) return;
+    if (mediaViewer.isManual) {
+      manualPictureView = undefined;
+      mediaViewer.close();
+    }
+    time = view.openAt;
+    dismissedView = undefined;
+    draw(true, true);
+    const hold = view.at + view.duration - view.openAt;
+    const settings = view.zoom ?? {
+      x: 0.5, y: 0.5, scale: 2, offset: Math.min(0.7, hold * 0.3),
+      duration: Math.min(0.3, hold * 0.25), returnToFit: true,
+    };
+    editingPictureView = view;
+    zoomEditor.show({ settings, maxTime: hold, hasSaved: Boolean(view.zoom) });
+    mediaViewer.setZoomSelection((point) => zoomEditor.setPoint(point));
+  }
+
+  function cancelPictureZoom() {
+    closeZoomEditor();
+    syncMediaViewer(true, false);
+  }
+
+  function savePictureZoom(settings) {
+    const view = editingPictureView;
+    if (!view) return;
+    if (settings) {
+      view.zoom = { ...settings, id: view.target.text, speaker: view.target.speaker };
+      draft.pictureZooms.set(view.line, view.zoom);
+    } else {
+      view.zoom = undefined;
+      draft.pictureZooms.delete(view.line);
+    }
+    closeZoomEditor();
+    const effect = zoomPlayback(view, view.zoom);
+    time = effect ? Math.min(view.at + view.duration - 0.001, view.openAt + effect.offset + effect.duration) : view.openAt;
+    draw(true, true);
+    queueSave();
+    flush();
+  }
+
   function syncMediaViewer(seek = false, follow = true) {
     if (!timeline || mediaViewer.isManual) return;
     const view = timeline.views.find(event => time >= event.at && time < event.at + event.duration);
@@ -871,9 +1017,14 @@
     setPressedAttachment(pressing ? button : undefined);
     if (!view || pressing || view === dismissedView) {
       mediaViewer.render(null);
+      updateZoomAvailability();
       return;
     }
-    mediaViewer.render({ ...attachmentPreview(view.target, view), elapsed: time - view.openAt, playing: running, seek });
+    updateZoomAvailability();
+    mediaViewer.render({
+      ...attachmentPreview(view.target, view), elapsed: time - view.openAt, playing: running, seek,
+      zoom: zoomPlayback(view, view.zoom),
+    });
   }
 
   function typingStepIndex(steps, elapsed) {
@@ -1075,7 +1226,7 @@
         else desired.delete(event.type);
       } else if (time - event.at < event.clipDuration) {
         desired.set(event, event);
-        duck = true;
+        duck ||= draft.audioLevels[event.type] > 0;
       }
     }
     for (const [key, track] of playingAudio) {
@@ -1085,6 +1236,7 @@
     }
     for (const [key, event] of desired) {
       const group = MEDIA_GROUPS[event.type];
+      const gain = draft.audioLevels[event.type] * (group.loop && duck ? 0.48 : 1);
       let track = playingAudio.get(key);
       if (!track) {
         const element = node("audio");
@@ -1092,14 +1244,14 @@
         element.dataset.timelineTrack = event.type;
         element.src = event.media.src;
         element.loop = Boolean(group.loop);
-        element.volume = group.gain * (group.loop && duck ? 0.48 : 1);
+        element.volume = gain;
         document.body.append(element);
         track = { element, event };
         playingAudio.set(key, track);
         seekMedia(element, time - event.at, event.media.duration, group.loop);
         element.play().catch(() => {});
       } else {
-        track.element.volume = group.gain * (group.loop && duck ? 0.48 : 1);
+        track.element.volume = gain;
         if (seek) {
           seekMedia(track.element, time - event.at, event.media.duration, group.loop);
           if (track.element.paused && !track.element.ended) track.element.play().catch(() => {});
@@ -1111,6 +1263,15 @@
   function syncPlayback(seek = false) {
     if (!running) return;
     syncSound(seek);
+  }
+
+  function setAudioLevel(category, level) {
+    if (!AUDIO_FILTERS.has(category) || !Number.isFinite(level) || level < 0 || level > 1 ||
+        draft.audioLevels[category] === level) return;
+    draft.audioLevels[category] = level;
+    if (audition?.asset.category === category) audition.element.volume = level;
+    syncPlayback();
+    queueSave();
   }
 
   function setPlaying(state) {
@@ -1138,8 +1299,14 @@
     time = Math.min((now - playbackStart) / 1000, timeline.duration);
     draw();
     syncPlayback();
-    if (time >= timeline.duration) setPlaying(false);
-    else animation = window.requestAnimationFrame(tick);
+    if (videoExport?.phase === "recording" && videoExport.displayedSecond !== Math.floor(time)) {
+      videoExport.displayedSecond = Math.floor(time);
+      showVideoExportStatus(`正在导出 ${clock(time)} / ${clock(timeline.duration)}${videoExport.hasAudio ? "" : " · 无音频"}`);
+    }
+    if (time >= timeline.duration) {
+      setPlaying(false);
+      if (videoExport?.phase === "recording") finishVideoExport(videoExport);
+    } else animation = window.requestAnimationFrame(tick);
   }
 
   function toggle() {
@@ -1148,8 +1315,10 @@
       return;
     }
     if (!timeline.duration) return;
+    closeZoomEditor();
     manualEmoji = undefined;
     if (mediaViewer.isManual) mediaViewer.close();
+    manualPictureView = undefined;
     stopAudition();
     if (time >= timeline.duration - 0.03) time = 0;
     playbackStart = performance.now() - time * 1000;
@@ -1161,9 +1330,11 @@
 
   function applyScript(fullPreview = true, follow = true, previewTime = 0) {
     setPlaying(false);
+    closeZoomEditor();
     mediaViewer.close();
     activeView = undefined;
     dismissedView = undefined;
+    manualPictureView = undefined;
     manualEmoji = undefined;
     locatedScriptLine = undefined;
     timeline = parse(editor.value);
@@ -1181,6 +1352,7 @@
     typingSpeedControl.value = String(draft.typingSpeed);
     typingSpeedControl.setAttribute("aria-valuetext", `${draft.typingSpeed}倍`);
     typingSpeedValue.value = `${draft.typingSpeed.toFixed(1)}×`;
+    audioMixer.setLevels(draft.audioLevels);
     if (assetTab === "avatars") updateAvatarSpeakers();
     syncGutter();
     setWarning();
@@ -1307,8 +1479,7 @@
     return LEGACY_HOLD_COMMANDS.has(verb) ? line.match(CLIP_HOLD_SUFFIX)?.[1]?.trim() : undefined;
   }
 
-  function remapClipHolds(script, edit) {
-    const holds = draft.clipHolds;
+  function remapLineSettings(holds, script, edit) {
     if (!holds.size || draft.script === script) return holds;
     const oldLines = draft.script.split(/\r\n|\r|\n/);
     const newLines = script.split(/\r\n|\r|\n/);
@@ -1344,7 +1515,8 @@
       script = script.slice(0, MAX_SCRIPT);
       editor.value = script;
     }
-    draft.clipHolds = remapClipHolds(script, edit);
+    draft.clipHolds = remapLineSettings(draft.clipHolds, script, edit);
+    draft.pictureZooms = remapLineSettings(draft.pictureZooms, script, edit);
     draft.script = script;
     announcement = "";
     const wasRunning = running;
@@ -1505,7 +1677,7 @@
     const label = isVideo ? "试播" : "试听";
     const element = node(isVideo ? "video" : "audio");
     element.src = asset.src;
-    element.volume = 0.7;
+    element.volume = draft.audioLevels[asset.category] ?? 0.7;
     const pending = { asset, button, element, label };
     audition = pending;
     button.textContent = "停止";
@@ -1642,6 +1814,79 @@
     return entry;
   }
 
+  function stockPicture(item) {
+    const name = draft.imageLibrary.stock.get(item.id)?.name;
+    return name ? { ...item, name } : item;
+  }
+
+  function galleryPictures() {
+    const { stock, order } = draft.imageLibrary;
+    const pictures = [
+      ...STOCK_PICTURES.filter((item) => !stock.get(item.id)?.hidden).map(stockPicture),
+      ...draft.images.filter((image) => !image.kind),
+    ];
+    const remaining = new Map(pictures.map((item) => [item.id, item]));
+    const ordered = [];
+    for (const id of order) {
+      if (!remaining.has(id)) continue;
+      ordered.push(remaining.get(id));
+      remaining.delete(id);
+    }
+    return [...ordered, ...remaining.values()];
+  }
+
+  function savePictureChanges(refreshPreview = false) {
+    if (refreshPreview) {
+      const wasRunning = running;
+      applyScript(time >= timeline.duration, false, time);
+      if (wasRunning && time < timeline.duration - 0.03) toggle();
+    }
+    drawGallery();
+    queueSave();
+    flush();
+  }
+
+  function deletePicture(id) {
+    const picture = galleryPictures().find((item) => item.id === id);
+    if (!picture) return;
+    const { stock, order } = draft.imageLibrary;
+    if (picture.category === "images") {
+      stock.set(id, { ...stock.get(id), hidden: true });
+    } else {
+      const reference = timeline.events.find((event) => event.type === "image" && event.text === id);
+      const message = reference
+        ? `第 ${reference.line} 行引用了「${picture.name}」。删掉后，使用这张图的片段会缺少素材。继续删除？`
+        : `删除「${picture.name}」？`;
+      if (!window.confirm(message)) return;
+      draft.images = draft.images.filter((image) => image.id !== id);
+    }
+    draft.imageLibrary.order = order.filter((entry) => entry !== id);
+    savePictureChanges(picture.category !== "images");
+  }
+
+  function renamePicture(id, name) {
+    const picture = galleryPictures().find((item) => item.id === id);
+    const title = name.trim().slice(0, 90);
+    if (!picture || !title || title === picture.name) return;
+    if (picture.category === "images") {
+      const { stock } = draft.imageLibrary;
+      stock.set(id, { ...stock.get(id), name: title });
+    } else {
+      draft.images = draft.images.map((image) => image.id === id ? { ...image, name: title } : image);
+    }
+    savePictureChanges(true);
+  }
+
+  function movePicture(id, targetId, placement) {
+    const previous = galleryPictures().map((item) => item.id);
+    if (id === targetId || !previous.includes(id) || !previous.includes(targetId)) return;
+    const order = previous.filter((item) => item !== id);
+    order.splice(order.indexOf(targetId) + (placement === "after" ? 1 : 0), 0, id);
+    if (order.every((item, index) => item === previous[index])) return;
+    draft.imageLibrary.order = order;
+    savePictureChanges();
+  }
+
   function drawGallery() {
     gallery.dataset.category = assetTab;
     const choosingAvatars = assetTab === "avatars";
@@ -1662,7 +1907,7 @@
     assetTypeNote.hidden = !canPaste;
     assetTypeNote.textContent = assetTab === "stickers" ? "可粘贴图片、导入 GIF，或从聊天截图裁切。"
       : stickerCategory ? "内置 WeChat Online 表情，也可粘贴小表情图片。"
-        : choosingImages ? "截图或复制图片后，按 Ctrl+V 或 ⌘V 加入素材库。" : "";
+        : choosingImages ? "截图后可粘贴。右键图片重命名，拖动图片调整顺序。" : "";
     for (const button of tabs.querySelectorAll("[data-assets]")) {
       button.setAttribute("aria-pressed", String(button.dataset.assets === (choosingAudio ? "audio" : assetTab)));
     }
@@ -1694,8 +1939,9 @@
       for (const [id, name] of WALLPAPERS) items.append(wallpaperTile(id, name));
       if (draft.wallpaper.custom) items.append(wallpaperTile("custom", "自定义图片", draft.wallpaper.custom.data));
     } else if (choosingImages) {
-      for (const image of [...stock, ...draft.images.filter((image) => !image.kind)]) {
-        items.append(assetButton(image.name, image.src || image.data, () => insertLine(`[图片] ${image.id}`), true));
+      for (const image of galleryPictures()) {
+        const tile = assetButton(image.name, image.src || image.data, () => insertLine(`[图片] ${image.id}`), true);
+        items.append(imageLibraryControls.createCard(image, tile));
       }
       for (const asset of customMedia.filter((item) => item.category === "video")) {
         items.append(mediaAssetCard(asset));
@@ -1940,6 +2186,102 @@
     });
   }
 
+  function downloadFile(blob, extension) {
+    const url = URL.createObjectURL(blob);
+    const link = node("a");
+    const title = (draft.title || "剧本").replace(/[<>:"/\\|?*\u0000-\u001f]/g, "-").trim() || "剧本";
+    link.href = url;
+    link.download = `${title}.${extension}`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function showVideoExportStatus(message) {
+    exportVideoStatus.textContent = message;
+    exportVideoStatus.hidden = !message;
+  }
+
+  function lockVideoExport(locked) {
+    document.querySelector(".studio").inert = locked;
+    document.querySelector(".theme-switch").inert = locked;
+    get("import-script").disabled = locked;
+    scene.readOnly = locked;
+  }
+
+  function endVideoExport(job, message, restore = false) {
+    if (job !== videoExport) return;
+    videoExport = undefined;
+    videoExporter.cancel();
+    setPlaying(false);
+    lockVideoExport(false);
+    exportVideoButton.textContent = "导出视频";
+    exportVideoButton.disabled = false;
+    showVideoExportStatus(message);
+    if (restore) {
+      time = Math.min(job.previousTime, timeline.duration);
+      draw(true, true);
+    }
+  }
+
+  async function finishVideoExport(job) {
+    job.phase = "finishing";
+    exportVideoButton.disabled = true;
+    exportVideoButton.textContent = "正在保存";
+    showVideoExportStatus("录制完成，正在生成视频文件。");
+    try {
+      const { blob, extension, hasAudio } = await videoExporter.stop();
+      if (job !== videoExport) return;
+      downloadFile(blob, extension);
+      const label = extension.toUpperCase();
+      endVideoExport(job, hasAudio ? `${label} 视频已下载。` : `${label} 视频已下载。此次共享未包含标签页音频。`);
+    } catch (error) {
+      endVideoExport(job, error.message || "视频导出失败。", true);
+    }
+  }
+
+  async function exportVideo() {
+    if (videoExport) {
+      if (videoExport.phase === "recording") endVideoExport(videoExport, "已取消视频导出。", true);
+      return;
+    }
+    if (!timeline.duration) {
+      showVideoExportStatus("添加对白或素材后即可导出视频。");
+      return;
+    }
+    if (!videoExporter.available) {
+      showVideoExportStatus("请用桌面版 Chrome 或 Edge 打开幕间，再导出视频。");
+      return;
+    }
+    const job = { phase: "requesting", previousTime: time };
+    videoExport = job;
+    setPlaying(false);
+    closeZoomEditor();
+    stopAudition();
+    lockVideoExport(true);
+    exportVideoButton.disabled = true;
+    exportVideoButton.textContent = "等待共享";
+    showVideoExportStatus("请选择当前「幕间」标签页，并勾选共享标签页音频。");
+    phoneScreen.scrollIntoView({ block: "center", inline: "nearest" });
+    try {
+      const { hasAudio } = await videoExporter.start({
+        beforeRecord() {
+          applyScript(false, true, 0);
+          return new Promise((resolve) => window.requestAnimationFrame(resolve));
+        },
+      });
+      if (job !== videoExport) return;
+      job.phase = "recording";
+      job.hasAudio = hasAudio;
+      exportVideoButton.disabled = false;
+      exportVideoButton.textContent = "取消导出";
+      toggle();
+    } catch (error) {
+      endVideoExport(job, error.message || "视频导出失败。", true);
+    }
+  }
+
   async function download() {
     try {
       const current = snapshot();
@@ -1951,15 +2293,7 @@
         media.push({ id, name, category, duration, data: await readAsDataUrl(blob) });
       }
       const data = new Blob([JSON.stringify({ ...current, media }, null, 2) + "\n"], { type: "application/json" });
-      const url = URL.createObjectURL(data);
-      const link = node("a");
-      const fileName = (current.title || "剧本").replace(/[<>:"/\\|?*]/g, "-").trim() || "剧本";
-      link.href = url;
-      link.download = fileName + ".json";
-      document.body.append(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 500);
+      downloadFile(data, "json");
     } catch (error) {
       announcement = error.message || "导出失败。";
       setWarning();
@@ -1977,7 +2311,9 @@
       const records = restorePortableMedia(raw);
       const alreadyEdited = draft.script !== DEFAULT_SCRIPT || draft.title !== DEFAULT_TITLE || draft.images.length ||
         draft.media.length || draft.wallpaper.selected !== "default" || draft.wallpaper.custom || draft.avatars.size ||
-        draft.phoneTheme !== "day" || draft.typingSpeed !== DEFAULT_TYPING_SPEED || draft.clipHolds.size;
+        draft.phoneTheme !== "day" || draft.typingSpeed !== DEFAULT_TYPING_SPEED || draft.clipHolds.size ||
+        draft.imageLibrary.order.length || draft.imageLibrary.stock.size || draft.pictureZooms.size ||
+        [...AUDIO_FILTERS].some((type) => draft.audioLevels[type] !== DEFAULT_AUDIO_LEVELS[type]);
       if (alreadyEdited && !window.confirm("导入会替换当前剧本和素材。继续导入？")) return;
       if (records.length) await writeMedia(records);
       stopAudition();
@@ -2051,6 +2387,8 @@
       setPlaying(false);
       stopAudition();
       mediaViewer.open(attachmentPreview(attachment));
+      manualPictureView = timeline.views.find((view) => view.target === attachment && view.target.type === "image");
+      updateZoomAvailability();
       return;
     }
     const button = event.target.closest(".chat-avatar[data-character]");
@@ -2081,8 +2419,10 @@
   playButton.addEventListener("click", toggle);
   restartButton.addEventListener("click", () => {
     setPlaying(false);
+    closeZoomEditor();
     mediaViewer.close();
     dismissedView = undefined;
+    manualPictureView = undefined;
     manualEmoji = undefined;
     time = 0;
     draw();
@@ -2100,6 +2440,7 @@
   progress.addEventListener("input", () => {
     manualEmoji = undefined;
     if (mediaViewer.isManual) mediaViewer.close();
+    manualPictureView = undefined;
     dismissedView = undefined;
     time = +progress.value;
     if (running) playbackStart = performance.now() - time * 1000;
@@ -2201,7 +2542,9 @@
   get("import-script").addEventListener("click", () => fileInput.click());
   fileInput.addEventListener("change", importDraft);
   get("export-script").addEventListener("click", download);
+  exportVideoButton.addEventListener("click", exportVideo);
   window.addEventListener("pagehide", flush);
+  window.addEventListener("pagehide", () => videoExporter.cancel());
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") flush();
   });
