@@ -1041,6 +1041,13 @@
 
   function seekMedia(element, offset, duration, loop = false) {
     const target = loop ? offset % duration : Math.min(offset, duration);
+    if (element.readyState === HTMLMediaElement.HAVE_NOTHING) {
+      element.onloadedmetadata = () => {
+        element.onloadedmetadata = null;
+        if (element.isConnected) seekMedia(element, offset, duration, loop);
+      };
+      return;
+    }
     try {
       if (Math.abs(element.currentTime - target) > 0.04) element.currentTime = target;
     } catch {
