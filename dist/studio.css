@@ -88,7 +88,6 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
 .chat-bubble { text-align: left; display: inline-block; max-width: 100%; padding: 5px 7px; border-radius: 3px 9px 9px; background: #fff; color: #27342b; font-size: .7rem; line-height: 1.42; white-space: pre-wrap; overflow-wrap: anywhere; }
 .is-own .chat-bubble { background: #ddedc8; border-radius: 9px 3px 9px 9px; }
 .chat-system { display: table; margin: 6px auto; padding: 3px 6px; max-width: 95%; border-radius: 5px; background: #e5ebdd; color: #536550; text-align: center; font-size: .59rem; line-height: 1.35; overflow-wrap: anywhere; }
-.chat-sticker { display: inline-block; font-size: 1.55rem; line-height: 1.23; }
 .chat-image { display: block; max-width: 128px; width: 100%; max-height: 112px; object-fit: cover; border-radius: 6px; }
 .chat-empty { color: #586954; text-align: center; padding: 18px 7px; font-size: .69rem; line-height: 1.45; }
 .phone-composer { display: flex; align-items: center; gap: 7px; flex: 0 0 29px; padding: 0 7px; background: #fafbf5; border-top: 1px solid #e1e7d9; color: #456049; font-size: .9rem; }
@@ -217,7 +216,6 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
   .chat-bubble { padding: 4px 5px; }
   .chat-sender { margin-bottom: 1px; }
   .chat-system { margin-block: 4px; }
-  .chat-sticker { font-size: 1.3rem; }
   .phone-composer { flex-basis: 24px; }
 }
 .save-status.is-warning::before { background: #ad7537; }

@@ -18,7 +18,7 @@
 .phone-screen .mine .conversation-block { align-items: flex-end; }
 
 .phone-screen .chat-row[data-chat-renderer="wechat-online"] {
-  --message-gap: clamp(7px, 3.35cqi, 12px);
+  --message-gap: clamp(5px, 2.75cqi, 12px);
   max-inline-size: 85%;
   gap: var(--message-gap);
 }
@@ -70,8 +70,9 @@
 }
 
 .phone-screen .chat-row[data-chat-renderer="wechat-online"] .chat-bubble {
-  padding: .5em .64em;
-  border-radius: clamp(4px, 2.2cqi, 8px);
+  min-block-size: var(--chat-avatar-size);
+  padding: .46em .7em;
+  border-radius: clamp(3px, 1.4cqi, 7px);
 }
 
 .phone-screen .chat-row[data-chat-renderer="wechat-online"] .chat-bubble::before {

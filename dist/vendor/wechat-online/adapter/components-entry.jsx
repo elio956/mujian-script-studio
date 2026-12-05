@@ -1,7 +1,6 @@
 /* WeChat Online integration. GNU GPL v3. See ../LICENSE and ../SOURCE.txt. */
 import { renderToStaticMarkup } from "react-dom/server.browser";
 import GroupConversation from "../upstream/GroupConversation";
-import CommonBlock from "../upstream/CommonBlock";
 import Text from "../upstream/Text";
 import CenterText from "../upstream/CenterText";
 import Image from "../upstream/Image";
@@ -31,9 +30,6 @@ function renderMessage(info) {
     case "video":
       content = <Image senderId={senderId} role={role} imageInfo={info.src} name={name}
         isVideo={kind === "video"} imageClassName={info.imageClass} />;
-      break;
-    case "sticker":
-      content = <CommonBlock senderId={senderId}><span className="chat-sticker">{info.text}</span></CommonBlock>;
       break;
   }
   return render(<ScriptedMessage info={info}>{content}</ScriptedMessage>).firstElementChild;

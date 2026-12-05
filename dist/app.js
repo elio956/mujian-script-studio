@@ -591,14 +591,9 @@
     const speaker = event.speaker;
     const own = isOwn(speaker);
     const info = { displayName, speaker, own };
-    if (event.type === "sticker") {
-      const item = event.emojiParts?.[0]?.emoji;
-      Object.assign(info, item?.src ? { kind: "image", src: item.src, name: item.name, imageClass: "chat-sticker-image" }
-        : { kind: "sticker", text: event.text });
-    } else if (event.type === "image") {
+    if (event.type === "image" && event.appearance !== "expression") {
       const asset = assets.get(event.text);
-      const imageClass = event.appearance === "sticker" ? "chat-pack-image"
-        : event.appearance === "expression" ? "chat-sticker-image" : "chat-image";
+      const imageClass = event.appearance === "sticker" ? "chat-pack-image" : "chat-image";
       Object.assign(info, { kind: "image", name: asset.name, src: asset.src || asset.data, imageClass });
     } else if (event.type === "voice") {
       Object.assign(info, { kind: "voice", name: event.media.name, duration: Math.ceil(event.media.duration) });

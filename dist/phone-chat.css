@@ -42,7 +42,7 @@
 
 .phone-screen {
   --phone-composer-height: clamp(25px, 5.85cqh, 46px);
-  --phone-home-height: clamp(11px, 3.6cqh, 26px);
+  --phone-home-height: clamp(11px, 3.6cqh, 32px);
   /* When input is open, the composer, tray, and home area occupy the lower 47%. */
   --phone-tray-height: max(88px, calc(47cqh - var(--phone-composer-height) - var(--phone-home-height)));
 }
@@ -74,8 +74,8 @@
   --chat-outgoing: #b0e49a;
   --chat-outgoing-ink: #1f361c;
   --chat-notice: #e1e7e7;
-  --chat-avatar-size: clamp(23px, 9.15cqi, 42px);
-  --chat-message-size: clamp(.8rem, 4.5cqi, 1.1rem);
+  --chat-avatar-size: clamp(16px, 9.3cqi, 42px);
+  --chat-message-size: clamp(.66rem, 3.95cqi, 1.1rem);
   --chat-caption-size: clamp(.63rem, 3.1cqi, .81rem);
   color: var(--phone-ink);
   color-scheme: light;
@@ -273,7 +273,10 @@
 
 .phone-screen .chat-messages {
   --wallpaper-tint: var(--chat-paper);
-  padding: 4px clamp(8px, 3.8cqi, 16px) clamp(4px, 1.26cqh, 12px);
+  --chat-side-inset: clamp(4px, 2.75cqi, 12px);
+  padding-block: 4px clamp(4px, 1.26cqh, 12px);
+  padding-inline: var(--chat-side-inset) max(1px, calc(var(--chat-side-inset) - 6px));
+  scrollbar-gutter: stable;
   scrollbar-color: var(--phone-scroll) transparent;
 }
 .phone-screen .conversation-items > .conversation-item:last-child .chat-row,
@@ -285,7 +288,7 @@
 }
 .phone-screen .chat-row {
   gap: clamp(7px, 3.15cqi, 13px);
-  margin-block: clamp(11px, 4.55cqi, 19px);
+  margin-block: 0 clamp(4px, 3.8cqi, 17px);
 }
 .phone-screen .chat-avatar { border-color: #10222412; border-radius: 6px; }
 .phone-screen .chat-avatar:hover,
@@ -403,7 +406,7 @@
 .phone-screen:has(.phone-typing-keyboard:not([hidden])) .phone-field {
   display: block;
   height: auto;
-  min-height: clamp(19px, 8.4cqi, 31px);
+  min-height: clamp(19px, 9.1cqi, 37px);
   padding: 2px 5px;
   border-color: var(--phone-highlight);
   color: var(--phone-ink);
