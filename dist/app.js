@@ -7,6 +7,10 @@
   const MAX_IMAGE_BYTES = 950000;
   const MAX_IMAGE_TOTAL = 3000000;
   const MAX_IMAGES = 24;
+  const AVATAR_SIZE = 160;
+  const MAX_AVATAR_DATA = 40000;
+  const MAX_AVATAR_TOTAL = 480000;
+  const MAX_AVATAR_COUNT = 120;
   const MAX_MEDIA_ITEM = 18 * 1024 * 1024;
   const MAX_MEDIA_TOTAL = 44 * 1024 * 1024;
   const MAX_MEDIA_COUNT = 24;
@@ -52,15 +56,12 @@
     ["😳", "愣住"], ["😱", "吓到了"], ["🤫", "小声点"], ["🫠", "撑不住了"],
     ["🆘", "求救"], ["⚠️", "注意"], ["🔦", "手电筒"], ["🚨", "警报"],
   ];
-  const COLORS = [
-    ["#cadcc4", "#273f27"], ["#f4d9bd", "#543b27"], ["#d4d8ed", "#353f66"],
-    ["#c8dadc", "#24444b"], ["#ead5df", "#58374a"], ["#d9d7c3", "#484430"],
-  ];
   const WALLPAPERS = new Map([["default", "浅灰"], ["cool", "雾蓝"], ["warm", "暖米"]]);
   const get = (id) => document.getElementById(id);
   const editor = get("script-input");
   const scene = get("scene-title");
   const messages = get("chat-messages");
+  const avatarFile = get("avatar-file");
   const groupName = get("chat-group-name");
   const groupMeta = get("chat-group-meta");
   const phoneTime = get("phone-time");
@@ -83,8 +84,9 @@
 
   let draft = {
     title: DEFAULT_TITLE, script: DEFAULT_SCRIPT, images: [], media: [],
-    wallpaper: { selected: "default", custom: null },
+    wallpaper: { selected: "default", custom: null }, avatars: new Map(),
   };
+  let avatarTarget;
   let database;
   const userMedia = new Map();
   const playingAudio = new Map();
@@ -154,6 +156,24 @@
     return { selected, custom };
   }
 
+  function readAvatars(raw) {
+    if (!Array.isArray(raw) || raw.length > MAX_AVATAR_COUNT) throw new Error("头像素材清单格式不正确。");
+    const avatars = new Map();
+    let total = 0;
+    for (const record of raw) {
+      const { speaker, data } = record ?? {};
+      if (typeof speaker !== "string" || !speaker.trim() || speaker.length > 48 || /[：:\r\n]/.test(speaker) ||
+          typeof data !== "string" || data.length > MAX_AVATAR_DATA || !ART_FORMAT.test(data)) {
+        throw new Error("头像素材无效或超出大小限制。");
+      }
+      const name = characterName(speaker.trim());
+      total += data.length;
+      if (avatars.has(name) || total > MAX_AVATAR_TOTAL) throw new Error("头像素材编号重复或总大小超出限制。");
+      avatars.set(name, data);
+    }
+    return avatars;
+  }
+
   function readDraft(raw, portable = false) {
     if ((raw?.version !== 1 && raw?.version !== 2) || typeof raw.title !== "string" || raw.title.length > 120 ||
         typeof raw.script !== "string" || raw.script.length > MAX_SCRIPT) {
@@ -165,12 +185,14 @@
     if (!media.every((id) => typeof id === "string" && USER_MEDIA_ID.test(id)) ||
         new Set(media).size !== media.length) throw new Error("音视频素材编号无效。");
     const wallpaper = readWallpaper(raw.wallpaper);
-    return { title: raw.title, script: raw.script, images: safeImages(raw.images ?? []), media, wallpaper };
+    const avatars = readAvatars(raw.avatars ?? []);
+    return { title: raw.title, script: raw.script, images: safeImages(raw.images ?? []), media, wallpaper, avatars };
   }
 
   function snapshot() {
     const { title, script, images, media, wallpaper } = draft;
-    return { version: 2, title, script, images, media, wallpaper };
+    const avatars = Array.from(draft.avatars, ([speaker, data]) => ({ speaker, data }));
+    return { version: 2, title, script, images, media, wallpaper, avatars };
   }
 
   function openMediaDatabase() {
@@ -271,6 +293,10 @@
     return /^(?:我|本人|me)$/i.test(speaker);
   }
 
+  function characterName(speaker) {
+    return isOwn(speaker) ? "我" : speaker;
+  }
+
   function parse(script) {
     const events = [];
     const audioEvents = [];
@@ -293,7 +319,7 @@
       events.push(event);
       if (Object.hasOwn(MEDIA_GROUPS, type) && type !== "video") audioEvents.push(event);
       if (type === "message" || type === "sticker" || type === "image" || type === "video" || type === "voice") {
-        members.add(isOwn(speaker) ? "我" : speaker);
+        members.add(characterName(speaker));
       }
       if (mediaAsset) {
         const length = MEDIA_GROUPS[type].loop ? Math.min(mediaAsset.duration, 2.5) : mediaAsset.duration;
@@ -368,18 +394,31 @@
       duration: events.length ? Math.round((Math.max(next, playThrough) + 0.15) * 100) / 100 : 0 };
   }
 
+  function drawAvatar(button, name) {
+    const source = draft.avatars.get(name) || window.MujianPortraits?.get(name);
+    if (!source) {
+      button.textContent = [...name][0] || "?";
+      return;
+    }
+    const image = node("img", "chat-avatar-image");
+    image.src = source;
+    image.alt = "";
+    image.draggable = false;
+    image.decoding = "async";
+    button.replaceChildren(image);
+  }
+
   function drawEvent(event, assets) {
     if (event.type === "system") return node("div", "chat-system", event.text);
     const own = isOwn(event.speaker);
     const row = node("div", own ? "chat-row is-own" : "chat-row");
-    const displayName = own ? "我" : event.speaker;
-    const initial = [...displayName][0] || "?";
-    const avatar = node("span", "chat-avatar", initial);
-    const bucket = [...displayName].reduce((sum, character) => sum + character.codePointAt(0), 0);
-    const [background, ink] = COLORS[bucket % COLORS.length];
-    avatar.style.setProperty("--avatar-bg", background);
-    avatar.style.setProperty("--avatar-ink", ink);
-    avatar.setAttribute("aria-hidden", "true");
+    const displayName = characterName(event.speaker);
+    const avatar = node("button", "chat-avatar");
+    avatar.type = "button";
+    avatar.dataset.character = displayName;
+    avatar.title = `更换 ${displayName} 的头像`;
+    avatar.setAttribute("aria-label", avatar.title);
+    drawAvatar(avatar, displayName);
     row.append(avatar);
     const body = node("div", "chat-message");
     if (!own) body.append(node("div", "chat-sender", event.speaker));
@@ -859,12 +898,16 @@
     });
   }
 
-  async function prepareImage(file, keepOriginal = false) {
+  async function readImageFile(file) {
     if (!/^image\/(?:png|jpeg|webp|gif|avif)$/i.test(file.type) || file.size > 15000000) {
       throw new Error("请选择 15 MB 以内的 PNG、JPEG、WebP、GIF 或 AVIF。");
     }
-    let data = await readAsDataUrl(file);
-    const img = await decode(data);
+    const data = await readAsDataUrl(file);
+    return { data, image: await decode(data) };
+  }
+
+  async function prepareImage(file, keepOriginal = false) {
+    let { data, image: img } = await readImageFile(file);
     if (keepOriginal && data.length > MAX_IMAGE_BYTES) {
       throw new Error("表情图片超过约 700 KB。请选择更小的图片或 GIF。");
     }
@@ -878,6 +921,46 @@
     }
     if (!ART_FORMAT.test(data) || data.length > MAX_IMAGE_BYTES) throw new Error("压缩后的图片仍然过大。");
     return data;
+  }
+
+  async function prepareAvatar(file) {
+    const { image } = await readImageFile(file);
+    const edge = Math.min(image.naturalWidth, image.naturalHeight);
+    const canvas = node("canvas");
+    canvas.width = canvas.height = AVATAR_SIZE;
+    const context = canvas.getContext("2d");
+    context.drawImage(image,
+      (image.naturalWidth - edge) / 2, (image.naturalHeight - edge) / 2, edge, edge,
+      0, 0, AVATAR_SIZE, AVATAR_SIZE);
+    const data = canvas.toDataURL("image/webp", 0.89);
+    if (data.length <= MAX_AVATAR_DATA) return data;
+    context.globalCompositeOperation = "destination-over";
+    context.fillStyle = "#f4f3ed";
+    context.fillRect(0, 0, AVATAR_SIZE, AVATAR_SIZE);
+    return canvas.toDataURL("image/jpeg", 0.76);
+  }
+
+  async function uploadAvatar() {
+    const file = avatarFile.files[0];
+    avatarFile.value = "";
+    const target = avatarTarget;
+    if (!file || !target) return;
+    try {
+      const data = await prepareAvatar(file);
+      if (avatarTarget !== target || draft !== target.draft) return;
+      const next = new Map(draft.avatars).set(target.speaker, data);
+      draft.avatars = readAvatars(Array.from(next, ([speaker, image]) => ({ speaker, data: image })));
+      for (const button of messages.querySelectorAll(".chat-avatar")) {
+        if (button.dataset.character === target.speaker) drawAvatar(button, target.speaker);
+      }
+      announcement = "";
+      queueSave();
+      flush();
+    } catch (error) {
+      if (avatarTarget !== target || draft !== target.draft) return;
+      announcement = error.message || "头像上传失败。";
+    }
+    setWarning();
   }
 
   async function addImages(files, category = "images") {
@@ -1095,7 +1178,7 @@
       const candidate = readDraft(raw, true);
       const records = restorePortableMedia(raw);
       const alreadyEdited = draft.script !== DEFAULT_SCRIPT || draft.title !== DEFAULT_TITLE || draft.images.length ||
-        draft.media.length || draft.wallpaper.selected !== "default" || draft.wallpaper.custom;
+        draft.media.length || draft.wallpaper.selected !== "default" || draft.wallpaper.custom || draft.avatars.size;
       if (alreadyEdited && !window.confirm("导入会替换当前剧本和素材。继续导入？")) return;
       if (records.length) await writeMedia(records);
       stopAudition();
@@ -1115,6 +1198,14 @@
   }
 
   editor.addEventListener("input", input);
+  messages.addEventListener("click", (event) => {
+    const button = event.target.closest(".chat-avatar[data-character]");
+    if (!button) return;
+    setPlaying(false);
+    avatarTarget = { speaker: button.dataset.character, draft };
+    avatarFile.click();
+  });
+  avatarFile.addEventListener("change", uploadAvatar);
   editor.addEventListener("scroll", () => {
     if (lineNumbers) lineNumbers.scrollTop = editor.scrollTop;
   });

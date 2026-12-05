@@ -241,12 +241,18 @@
   width: var(--chat-avatar-size);
   height: var(--chat-avatar-size);
   flex-basis: var(--chat-avatar-size);
+  padding: 0;
   border: 1px solid #26354822;
   border-radius: 6px;
-  background: linear-gradient(150deg, #fff3, transparent 62%), var(--avatar-bg, #cbd8e8);
-  color: var(--avatar-ink, #2c405a);
+  overflow: hidden;
+  background: #cad8e5;
+  color: #2c405a;
   font-size: clamp(.66rem, .55vw, .83rem);
 }
+
+.chat-avatar:hover { border-color: #406546; }
+.chat-avatar:focus-visible { outline: 2px solid #406546; outline-offset: 2px; }
+.chat-avatar-image { display: block; width: 100%; height: 100%; object-fit: cover; }
 
 .chat-message { max-width: min(76%, calc(100% - var(--chat-avatar-size) - 11px)); }
 
