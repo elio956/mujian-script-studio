@@ -1,0 +1,79 @@
+.sticker-crop-dialog {
+  --sticker-crop-view-height: min(60dvh, 640px);
+  position: fixed;
+  box-sizing: border-box;
+  inline-size: min(760px, calc(100vw - 28px));
+  max-block-size: calc(100dvh - 26px);
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  color: var(--ink, #1d2720);
+  background: var(--paper, #f9faf4);
+  border: 1px solid var(--line, #d9e1d5);
+  border-radius: 18px;
+  box-shadow: 0 20px 65px #1422175c;
+}
+
+.sticker-crop-dialog::backdrop { background: #0c1513a6; }
+
+.sticker-crop-header,
+.sticker-crop-tools,
+.sticker-crop-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 16px;
+}
+
+.sticker-crop-header { justify-content: space-between; border-bottom: 1px solid var(--line, #d9e1d5); }
+.sticker-crop-header h2 { margin: 0; font-size: 1.02rem; line-height: 1.3; }
+.sticker-crop-instructions,
+.sticker-crop-status { flex: 1; margin: 0; color: var(--muted, #59655b); font-size: .875rem; line-height: 1.4; }
+.sticker-crop-tools .button { flex: 0 0 auto; }
+.sticker-crop-footer { border-top: 1px solid var(--line, #d9e1d5); }
+.sticker-crop-dialog .button:disabled { opacity: .45; cursor: default; }
+
+.sticker-crop-viewport {
+  box-sizing: border-box;
+  margin: 0 16px 12px;
+  padding: 8px 14px;
+  max-block-size: calc(var(--sticker-crop-view-height) + 16px);
+  overflow: auto;
+  border-radius: 10px;
+  background: #202825;
+  overscroll-behavior: contain;
+  scrollbar-color: #68766b #242d29;
+}
+
+.sticker-crop-stage {
+  position: relative;
+  margin-inline: auto;
+  inline-size: min(100%, var(--sticker-crop-width), calc(var(--sticker-crop-view-height) * var(--sticker-crop-aspect)));
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+}
+
+.sticker-crop-stage:focus-visible { outline-offset: 3px; }
+.sticker-crop-viewport.is-enlarged .sticker-crop-stage { inline-size: min(100%, var(--sticker-crop-width)); }
+.sticker-crop-image { display: block; inline-size: 100%; block-size: auto; cursor: crosshair; }
+
+.sticker-crop-mark {
+  position: absolute;
+  box-sizing: border-box;
+  cursor: move;
+  border: 2px solid #ecf8bb;
+  box-shadow: inset 0 0 0 1px #223a23b8, 0 0 0 100vmax #08091492;
+}
+
+@media (max-width: 560px) {
+  .sticker-crop-dialog { --sticker-crop-view-height: min(51dvh, 530px); }
+  .sticker-crop-header,
+  .sticker-crop-tools,
+  .sticker-crop-footer { padding-inline: 11px; flex-wrap: wrap; }
+  .sticker-crop-tools .sticker-crop-instructions,
+  .sticker-crop-footer .sticker-crop-status { flex-basis: 100%; }
+  .sticker-crop-footer .button { margin-inline-start: auto; }
+  .sticker-crop-footer .button + .button { margin-inline-start: 0; }
+  .sticker-crop-viewport { margin-inline: 11px; }
+}

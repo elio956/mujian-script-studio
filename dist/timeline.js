@@ -7,7 +7,7 @@
   if (!host || !progress) return;
 
   const groups = [
-    { key: "talk", label: "对白与通知", types: ["message", "system", "time"] },
+    { key: "talk", label: "对白与通知", types: ["message", "system", "time", "timestamp"] },
     { key: "visual", label: "画面素材", types: ["image", "sticker", "video"] },
     { key: "voice", label: "角色语音", types: ["voice"] },
     { key: "sfx", label: "提示音", types: ["sfx"] },
@@ -99,6 +99,7 @@
   function clipLabel(event, assets) {
     if (event.type === "message") return event.speaker + " · " + event.text;
     if (event.type === "time") return "时钟 " + event.text;
+    if (event.type === "timestamp") return "时间分隔 " + event.text;
     if (event.type === "system") return event.text;
     if (event.type === "sticker") return "表情 " + event.text;
     if (event.type === "image") return assets?.get(event.text)?.name || "图片";
@@ -122,10 +123,12 @@
         end = event.at + event.media.duration;
       } else if (event.type === "time") {
         end = event.at + 0.18;
+      } else if (event.type === "timestamp") {
+        end = event.at + (event.duration || 1);
       } else {
         end = nextVisual;
       }
-      if (event.type === "message" || event.type === "system" || lane === "visual" || lane === "voice") {
+      if (event.type === "message" || event.type === "system" || event.type === "timestamp" || lane === "visual" || lane === "voice") {
         nextVisual = event.at;
       }
       const label = clipLabel(event, model.assets);

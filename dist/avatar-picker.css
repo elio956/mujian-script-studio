@@ -1,0 +1,118 @@
+.avatar-picker-dialog {
+  position: fixed;
+  box-sizing: border-box;
+  inline-size: min(840px, calc(100vw - 26px));
+  max-block-size: min(86dvh, 780px);
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  color: var(--ink, #1d2720);
+  background: var(--paper, #f9faf4);
+  border: 1px solid var(--line, #d9e1d5);
+  border-radius: 18px;
+  box-shadow: 0 20px 65px #1422175c;
+}
+
+.avatar-picker-dialog::backdrop { background: #0c1513a6; }
+
+.avatar-picker-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--line, #d9e1d5);
+}
+
+.avatar-picker-heading { min-inline-size: 0; }
+.avatar-picker-heading h2 { margin: 0; font-size: 1.06rem; }
+.avatar-picker-heading p { overflow-wrap: anywhere; margin: 2px 0 0; color: var(--muted, #59655b); font-size: .875rem; }
+.avatar-picker-body { padding: 0 16px 14px; }
+.avatar-collection { min-inline-size: 0; inline-size: 100%; }
+
+.avatar-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 9px 0 11px;
+}
+
+.avatar-filter {
+  min-block-size: 32px;
+  padding: 4px 9px;
+  color: var(--muted, #59655b);
+  background: transparent;
+  border: 1px solid var(--line, #d9e1d5);
+  border-radius: 8px;
+  font: inherit;
+  font-size: .825rem;
+  cursor: pointer;
+}
+
+.avatar-filter:hover { color: var(--ink); background: var(--raised, #eef3e9); }
+.avatar-filter[aria-pressed="true"] { color: var(--ink); background: var(--raised, #e6eee1); border-color: var(--focus, #78936e); font-weight: 650; }
+
+.avatar-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(77px, 1fr)); align-items: start; gap: 8px; }
+.avatar-picker-dialog .avatar-options { max-block-size: min(61dvh, 548px); padding: 3px; overflow: auto; overscroll-behavior: contain; }
+
+.avatar-option {
+  position: relative;
+  display: grid;
+  align-content: start;
+  min-inline-size: 0;
+  gap: 5px;
+  padding: 4px 4px 6px;
+  color: var(--ink, #1d2720);
+  background: transparent;
+  border: 1px solid var(--line, #d9e1d5);
+  border-radius: 9px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.avatar-option:hover { background: var(--raised, #eef3e9); }
+.avatar-option[aria-pressed="true"] { background: var(--raised, #e6eee1); border-color: var(--focus, #78936e); box-shadow: 0 0 0 1px var(--focus, #78936e); }
+.avatar-option[aria-pressed="true"]::after {
+  position: absolute;
+  inset-block-start: 7px;
+  inset-inline-end: 7px;
+  inline-size: 20px;
+  block-size: 20px;
+  content: "✓";
+  color: #fff;
+  background: #315342;
+  border: 1px solid #fbfaf4;
+  border-radius: 50%;
+  font-size: .72rem;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+
+.avatar-option-image { display: block; inline-size: 100%; aspect-ratio: 1; border-radius: 5px; background: var(--raised, #e7ede1); object-fit: cover; }
+.avatar-option-name { overflow: hidden; color: var(--muted, #59655b); font-size: .745rem; text-overflow: ellipsis; white-space: nowrap; }
+.avatar-picker-status { margin: 8px 0 0; color: var(--muted, #59655b); font-size: .875rem; }
+
+.library-panel .asset-grid[data-category="avatars"] { display: block; }
+.asset-grid[data-category="avatars"] .avatar-filters { position: sticky; z-index: 1; inset-block-start: 0; background: var(--paper, #f9faf4); }
+.asset-grid[data-category="avatars"] .avatar-options { grid-template-columns: repeat(auto-fill, minmax(55px, 1fr)); gap: 6px; padding: 2px; }
+.asset-grid[data-category="avatars"] .avatar-option { padding: 3px 3px 5px; }
+
+#avatar-library-tools { min-inline-size: 0; }
+#avatar-library-tools select {
+  max-inline-size: 100%;
+  padding: 4px 10px;
+  color: var(--ink, #1d2720);
+  background: var(--paper, #f9faf4);
+  border: 1px solid var(--line, #d9e1d5);
+  border-radius: 8px;
+  font: inherit;
+}
+
+@media (max-width: 560px) {
+  .avatar-picker-header { padding-inline: 10px; }
+  .avatar-picker-body { padding-inline: 10px; }
+  .avatar-options { grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); gap: 6px; }
+}

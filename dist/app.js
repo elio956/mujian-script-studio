@@ -7,10 +7,10 @@
   const MAX_IMAGE_BYTES = 950000;
   const MAX_IMAGE_TOTAL = 3000000;
   const MAX_IMAGES = 24;
-  const AVATAR_SIZE = 160;
   const MAX_AVATAR_DATA = 40000;
   const MAX_AVATAR_TOTAL = 480000;
-  const MAX_AVATAR_COUNT = 120;
+  const MAX_AVATAR_COUNT = MAX_LINES;
+  const AVATAR_ID = /^avatar-[a-z0-9_-]{1,60}$/;
   const MAX_MEDIA_ITEM = 18 * 1024 * 1024;
   const MAX_MEDIA_TOTAL = 44 * 1024 * 1024;
   const MAX_MEDIA_COUNT = 24;
@@ -35,6 +35,7 @@
       /^\.?\/?media\/[a-z0-9_.\-/]+$/i.test(item.src) && !item.src.includes("..") &&
       (item.category === "images" || item.category === "stickers" || (Number.isFinite(item.duration) && item.duration > 0)))
     .map((item) => [item.id, item]));
+  const AVATAR_LIBRARY = new Map((window.MujianAvatarAssets ?? []).map((item) => [item.id, item.src]));
   const DEFAULT_TITLE = "第一幕 · 六分钟后";
   const DEFAULT_SCRIPT = [
     "[群名] 北环站 · 夜班组",
@@ -61,7 +62,8 @@
   const editor = get("script-input");
   const scene = get("scene-title");
   const messages = get("chat-messages");
-  const avatarFile = get("avatar-file");
+  const phoneScreen = messages.closest(".phone-screen");
+  const phoneThemeToggle = get("phone-theme-toggle");
   const groupName = get("chat-group-name");
   const groupMeta = get("chat-group-meta");
   const phoneTime = get("phone-time");
@@ -75,18 +77,22 @@
   const currentTime = get("current-time");
   const durationTime = get("duration-time");
   const gallery = get("stickers-grid");
+  const avatarLibraryTools = get("avatar-library-tools");
+  const avatarLibrarySpeaker = get("avatar-library-speaker");
   const tabs = get("asset-tabs");
   const material = get("material-file");
+  const uploadMaterial = get("upload-material");
   const uploadLabel = get("upload-label");
   const pasteMaterial = get("paste-material");
+  const cropSticker = get("crop-sticker");
   const assetTypeNote = get("asset-type-note");
   const fileInput = get("import-file");
 
   let draft = {
     title: DEFAULT_TITLE, script: DEFAULT_SCRIPT, images: [], media: [],
-    wallpaper: { selected: "default", custom: null }, avatars: new Map(),
+    wallpaper: { selected: "default", custom: null }, avatars: new Map(), phoneTheme: "day",
   };
-  let avatarTarget;
+  let avatarLibraryView;
   let database;
   const userMedia = new Map();
   const playingAudio = new Map();
@@ -161,15 +167,17 @@
     const avatars = new Map();
     let total = 0;
     for (const record of raw) {
-      const { speaker, data } = record ?? {};
+      const { speaker, data, assetId } = record ?? {};
+      const hasImage = typeof data === "string" && data.length <= MAX_AVATAR_DATA && ART_FORMAT.test(data);
+      const hasReference = typeof assetId === "string" && AVATAR_ID.test(assetId);
       if (typeof speaker !== "string" || !speaker.trim() || speaker.length > 48 || /[：:\r\n]/.test(speaker) ||
-          typeof data !== "string" || data.length > MAX_AVATAR_DATA || !ART_FORMAT.test(data)) {
+          (!hasImage && !hasReference)) {
         throw new Error("头像素材无效或超出大小限制。");
       }
       const name = characterName(speaker.trim());
-      total += data.length;
+      total += hasImage ? data.length : 0;
       if (avatars.has(name) || total > MAX_AVATAR_TOTAL) throw new Error("头像素材编号重复或总大小超出限制。");
-      avatars.set(name, data);
+      avatars.set(name, hasImage ? data : assetId);
     }
     return avatars;
   }
@@ -186,13 +194,15 @@
         new Set(media).size !== media.length) throw new Error("音视频素材编号无效。");
     const wallpaper = readWallpaper(raw.wallpaper);
     const avatars = readAvatars(raw.avatars ?? []);
-    return { title: raw.title, script: raw.script, images: safeImages(raw.images ?? []), media, wallpaper, avatars };
+    const phoneTheme = raw.phoneTheme === "night" ? "night" : "day";
+    return { title: raw.title, script: raw.script, images: safeImages(raw.images ?? []), media, wallpaper, avatars, phoneTheme };
   }
 
   function snapshot() {
-    const { title, script, images, media, wallpaper } = draft;
-    const avatars = Array.from(draft.avatars, ([speaker, data]) => ({ speaker, data }));
-    return { version: 2, title, script, images, media, wallpaper, avatars };
+    const { title, script, images, media, wallpaper, phoneTheme } = draft;
+    const avatars = Array.from(draft.avatars, ([speaker, value]) => AVATAR_ID.test(value)
+      ? { speaker, assetId: value } : { speaker, data: value });
+    return { version: 2, title, script, images, media, wallpaper, avatars, phoneTheme };
   }
 
   function openMediaDatabase() {
@@ -355,6 +365,8 @@
           const hold = value.match(/^(\d+(?:\.\d+)?)\s*秒?$/);
           if (hold && +hold[1] <= 60) next += +hold[1];
           else errors.push(`第 ${index + 1} 行的停顿请填写 0 到 60 秒。`);
+        } else if (verb === "时间分隔") {
+          if (value) add("timestamp", value);
         } else if (verb === "系统" || verb === "通知") {
           if (value) add("system", value);
         } else if (verb === "表情") {
@@ -390,12 +402,13 @@
       }
     }
     if (lines.length > MAX_LINES) errors.push(`预览会显示前 ${MAX_LINES} 行。`);
-    return { group, sceneTime, events, audioEvents, assets, errors, members: members.size, lines: lines.length,
+    return { group, sceneTime, events, audioEvents, assets, errors, characters: [...members], members: members.size, lines: lines.length,
       duration: events.length ? Math.round((Math.max(next, playThrough) + 0.15) * 100) / 100 : 0 };
   }
 
   function drawAvatar(button, name) {
-    const source = draft.avatars.get(name) || window.MujianPortraits?.get(name);
+    const value = draft.avatars.get(name);
+    const source = (value && (AVATAR_ID.test(value) ? AVATAR_LIBRARY.get(value) : value)) || window.MujianPortraits?.get(name);
     if (!source) {
       button.textContent = [...name][0] || "?";
       return;
@@ -410,6 +423,7 @@
 
   function drawEvent(event, assets) {
     if (event.type === "system") return node("div", "chat-system", event.text);
+    if (event.type === "timestamp") return node("div", "chat-timestamp", event.text);
     const own = isOwn(event.speaker);
     const row = node("div", own ? "chat-row is-own" : "chat-row");
     const displayName = characterName(event.speaker);
@@ -465,7 +479,7 @@
     const previous = messages.scrollTop;
     const pinned = messages.scrollHeight - messages.clientHeight - previous < 30;
     groupName.textContent = timeline.group;
-    groupMeta.textContent = timeline.members ? `${timeline.members} 位发言者` : "群聊";
+    groupMeta.textContent = timeline.members ? `${timeline.members} 人` : "群聊";
     const appendOnly = renderedTimeline === timeline && renderedCount >= 0 && renderedCount <= count;
     if (!appendOnly) {
       for (const video of inlineVideos.values()) video.pause();
@@ -639,6 +653,8 @@
     lineCount.textContent = `${timeline.lines} 行`;
     window.MujianTimeline?.update(timeline);
     applyWallpaper();
+    applyPhoneTheme();
+    if (assetTab === "avatars") updateAvatarSpeakers();
     syncGutter();
     setWarning();
     draw(follow);
@@ -799,6 +815,11 @@
     }
   }
 
+  function applyPhoneTheme() {
+    phoneScreen.dataset.phoneTheme = draft.phoneTheme;
+    phoneThemeToggle.setAttribute("aria-pressed", String(draft.phoneTheme === "night"));
+  }
+
   function selectWallpaper(selected) {
     draft.wallpaper.selected = selected;
     applyWallpaper();
@@ -821,20 +842,60 @@
     return tile;
   }
 
+  function setCharacterAvatar(speaker, assetId) {
+    if (!speaker || !AVATAR_LIBRARY.has(assetId)) return;
+    draft.avatars.set(speaker, assetId);
+    for (const button of messages.querySelectorAll(".chat-avatar")) {
+      if (button.dataset.character === speaker) drawAvatar(button, speaker);
+    }
+    if (avatarLibrarySpeaker.value === speaker) avatarLibraryView?.setSelected(assetId);
+    queueSave();
+    flush();
+  }
+
+  function updateAvatarSpeakers() {
+    const previous = avatarLibrarySpeaker.value;
+    const names = [...new Set(["我", ...(timeline?.characters ?? [])])];
+    const current = names.includes(previous) ? previous : names[0];
+    const options = names.map((name) => {
+      const option = node("option", "", name);
+      option.value = name;
+      return option;
+    });
+    avatarLibrarySpeaker.replaceChildren(...options);
+    avatarLibrarySpeaker.value = current;
+    avatarLibraryView?.setSelected(draft.avatars.get(current));
+  }
+
   function drawGallery() {
     gallery.dataset.category = assetTab;
+    const choosingAvatars = assetTab === "avatars";
     const stickerCategory = assetTab === "emoji" || assetTab === "stickers";
     uploadLabel.textContent = assetTab === "video" ? "添加视频" : MEDIA_GROUPS[assetTab] ? "添加音频"
       : assetTab === "wallpaper" ? "添加背景" : stickerCategory ? "添加表情" : "添加图片";
     pasteMaterial.hidden = !stickerCategory;
+    cropSticker.hidden = assetTab !== "stickers";
+    uploadMaterial.hidden = choosingAvatars;
+    avatarLibraryTools.hidden = !choosingAvatars;
+    avatarLibraryView = null;
+    gallery.setAttribute("aria-label", choosingAvatars ? "为选定角色设置头像" : "点击素材插入剧本");
     assetTypeNote.hidden = !stickerCategory;
-    assetTypeNote.textContent = stickerCategory ? "从微信或抖音复制图片，再粘贴到这里。" : "";
+    assetTypeNote.textContent = assetTab === "stickers" ? "可粘贴图片、导入 GIF，或从聊天截图裁切。"
+      : stickerCategory ? "从微信或抖音复制小表情，再粘贴到这里。" : "";
     const categoryButtons = tabs.querySelectorAll("[data-assets]");
     for (const button of categoryButtons) {
       const selected = button.dataset.assets === assetTab;
       button.setAttribute("aria-pressed", String(selected));
       if (button.getAttribute("role") === "tab") button.setAttribute("aria-selected", String(selected));
       button.classList.toggle("is-active", selected);
+    }
+    if (choosingAvatars) {
+      updateAvatarSpeakers();
+      avatarLibraryView = window.MujianAvatarPicker?.mount(gallery, {
+        selected: draft.avatars.get(avatarLibrarySpeaker.value),
+        onSelect: (assetId) => setCharacterAvatar(avatarLibrarySpeaker.value, assetId),
+      });
+      return;
     }
     const items = document.createDocumentFragment();
     const stock = [...STOCK_MEDIA.values()].filter((item) => item.category === assetTab);
@@ -846,7 +907,7 @@
         items.append(assetButton(image.name, image.data, () => insertLine(`[表情] ${image.id}`), true));
       }
     } else if (assetTab === "stickers") {
-      for (const image of [...stock, ...draft.images.filter((image) => image.kind === "sticker")]) {
+      for (const image of [...draft.images.filter((image) => image.kind === "sticker"), ...stock]) {
         items.append(assetButton(image.name, image.src || image.data, () => insertLine(`[表情包] ${image.id}`), true));
       }
     } else if (assetTab === "wallpaper") {
@@ -923,46 +984,6 @@
     return data;
   }
 
-  async function prepareAvatar(file) {
-    const { image } = await readImageFile(file);
-    const edge = Math.min(image.naturalWidth, image.naturalHeight);
-    const canvas = node("canvas");
-    canvas.width = canvas.height = AVATAR_SIZE;
-    const context = canvas.getContext("2d");
-    context.drawImage(image,
-      (image.naturalWidth - edge) / 2, (image.naturalHeight - edge) / 2, edge, edge,
-      0, 0, AVATAR_SIZE, AVATAR_SIZE);
-    const data = canvas.toDataURL("image/webp", 0.89);
-    if (data.length <= MAX_AVATAR_DATA) return data;
-    context.globalCompositeOperation = "destination-over";
-    context.fillStyle = "#f4f3ed";
-    context.fillRect(0, 0, AVATAR_SIZE, AVATAR_SIZE);
-    return canvas.toDataURL("image/jpeg", 0.76);
-  }
-
-  async function uploadAvatar() {
-    const file = avatarFile.files[0];
-    avatarFile.value = "";
-    const target = avatarTarget;
-    if (!file || !target) return;
-    try {
-      const data = await prepareAvatar(file);
-      if (avatarTarget !== target || draft !== target.draft) return;
-      const next = new Map(draft.avatars).set(target.speaker, data);
-      draft.avatars = readAvatars(Array.from(next, ([speaker, image]) => ({ speaker, data: image })));
-      for (const button of messages.querySelectorAll(".chat-avatar")) {
-        if (button.dataset.character === target.speaker) drawAvatar(button, target.speaker);
-      }
-      announcement = "";
-      queueSave();
-      flush();
-    } catch (error) {
-      if (avatarTarget !== target || draft !== target.draft) return;
-      announcement = error.message || "头像上传失败。";
-    }
-    setWarning();
-  }
-
   async function addImages(files, category = "images") {
     let added = false;
     const failures = [];
@@ -994,6 +1015,7 @@
       assetTab = category;
       drawGallery();
     }
+    return added || !failures.length;
   }
 
   async function addWallpaper(file) {
@@ -1178,7 +1200,8 @@
       const candidate = readDraft(raw, true);
       const records = restorePortableMedia(raw);
       const alreadyEdited = draft.script !== DEFAULT_SCRIPT || draft.title !== DEFAULT_TITLE || draft.images.length ||
-        draft.media.length || draft.wallpaper.selected !== "default" || draft.wallpaper.custom || draft.avatars.size;
+        draft.media.length || draft.wallpaper.selected !== "default" || draft.wallpaper.custom || draft.avatars.size ||
+        draft.phoneTheme !== "day";
       if (alreadyEdited && !window.confirm("导入会替换当前剧本和素材。继续导入？")) return;
       if (records.length) await writeMedia(records);
       stopAudition();
@@ -1202,10 +1225,21 @@
     const button = event.target.closest(".chat-avatar[data-character]");
     if (!button) return;
     setPlaying(false);
-    avatarTarget = { speaker: button.dataset.character, draft };
-    avatarFile.click();
+    const speaker = button.dataset.character;
+    const openedDraft = draft;
+    window.MujianAvatarPicker?.open({
+      speaker, selected: draft.avatars.get(speaker),
+      onSelect: (assetId) => { if (draft === openedDraft) setCharacterAvatar(speaker, assetId); },
+    });
   });
-  avatarFile.addEventListener("change", uploadAvatar);
+  avatarLibrarySpeaker.addEventListener("change", () => {
+    avatarLibraryView?.setSelected(draft.avatars.get(avatarLibrarySpeaker.value));
+  });
+  phoneThemeToggle.addEventListener("click", () => {
+    draft.phoneTheme = draft.phoneTheme === "day" ? "night" : "day";
+    applyPhoneTheme();
+    queueSave();
+  });
   editor.addEventListener("scroll", () => {
     if (lineNumbers) lineNumbers.scrollTop = editor.scrollTop;
   });
@@ -1239,7 +1273,7 @@
       if (snippet) insertLine(snippet);
     });
   }
-  get("upload-material").addEventListener("click", () => {
+  uploadMaterial.addEventListener("click", () => {
     material.dataset.uploadCategory = assetTab;
     material.multiple = assetTab !== "wallpaper";
     material.accept = assetTab === "video" ? "video/mp4,video/webm,.mp4,.webm"
@@ -1248,6 +1282,7 @@
     material.click();
   });
   pasteMaterial.addEventListener("click", importClipboardStickers);
+  window.MujianStickerCrop?.connect(cropSticker, (file) => addImages([file], "stickers"));
   window.addEventListener("paste", (event) => {
     if (assetTab !== "emoji" && assetTab !== "stickers") return;
     const clipboard = event.clipboardData;

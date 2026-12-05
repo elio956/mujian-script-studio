@@ -10,11 +10,17 @@
   <link rel="stylesheet" href="./studio.css">
   <link rel="stylesheet" href="./theme.css">
   <link rel="stylesheet" href="./workspace.css">
+  <link rel="stylesheet" href="./phone-chat.css">
   <link rel="stylesheet" href="./timeline.css">
   <link rel="stylesheet" href="./sender-picker.css">
+  <link rel="stylesheet" href="./sticker-crop.css">
+  <link rel="stylesheet" href="./avatar-picker.css">
   <script defer src="./media-catalog.js"></script>
   <script defer src="./portraits.js"></script>
   <script defer src="./timeline.js"></script>
+  <script defer src="./sticker-crop.js"></script>
+  <script defer src="./avatar-catalog.js"></script>
+  <script defer src="./avatar-picker.js"></script>
   <script defer src="./app.js"></script>
   <script defer src="./sender-picker.js"></script>
 </head>
@@ -48,6 +54,7 @@
         <header class="panel-head">
           <h2 id="library-title"><span class="heading-icon icon-library" aria-hidden="true"></span> 素材库</h2>
           <div class="library-actions">
+            <button type="button" class="button button-small" id="crop-sticker" hidden>从截图裁切</button>
             <button type="button" class="button button-small" id="paste-material" hidden>粘贴导入</button>
             <button type="button" class="button button-small" id="upload-material"><span aria-hidden="true">＋</span> <span id="upload-label">导入素材</span></button>
           </div>
@@ -58,11 +65,16 @@
           <button type="button" data-assets="stickers" aria-pressed="false">表情包</button>
           <button type="button" data-assets="images" aria-pressed="false">图片证据</button>
           <button type="button" data-assets="wallpaper" aria-pressed="false">手机背景</button>
+          <button type="button" data-assets="avatars" aria-pressed="false">头像</button>
           <button type="button" data-assets="bgm" aria-pressed="false">背景音乐</button>
           <button type="button" data-assets="sfx" aria-pressed="false">提示音</button>
           <button type="button" data-assets="ambience" aria-pressed="false">环境声</button>
           <button type="button" data-assets="voice" aria-pressed="false">语音</button>
           <button type="button" data-assets="video" aria-pressed="false">监控镜头</button>
+        </div>
+        <div class="avatar-library-tools" id="avatar-library-tools" hidden>
+          <label for="avatar-library-speaker">应用角色</label>
+          <select id="avatar-library-speaker"></select>
         </div>
         <div id="stickers-grid" class="asset-grid" aria-label="点击素材插入剧本"></div>
         <p id="asset-type-note" class="asset-type-note" hidden></p>
@@ -70,14 +82,16 @@
       <section class="panel preview-panel" aria-labelledby="preview-title">
         <header class="panel-head">
           <h2 id="preview-title"><span class="heading-icon icon-device" aria-hidden="true"></span> 设备预览</h2>
-          <span class="device-label">iPhone 18<span class="device-divider"></span>竖屏</span>
+          <div class="phone-preview-options">
+            <span class="device-label">iPhone 18<span class="device-divider"></span>竖屏</span>
+            <button type="button" class="button button-small phone-theme-toggle" id="phone-theme-toggle" aria-pressed="false">手机夜间</button>
+          </div>
         </header>
-        <input type="file" id="avatar-file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif" hidden>
         <div class="stage">
           <div class="frame-marker marker-tl" aria-hidden="true"></div>
           <div class="frame-marker marker-br" aria-hidden="true"></div>
           <div class="phone">
-            <div class="phone-screen">
+            <div class="phone-screen" data-phone-theme="day">
               <div class="phone-status" aria-hidden="true">
                 <span id="phone-time">02:11</span>
                 <span class="front-camera"></span>
@@ -85,11 +99,11 @@
               </div>
               <div class="phone-chat-head">
                 <span class="chat-back" aria-hidden="true"></span>
-                <div><strong id="chat-group-name">群聊</strong><span id="chat-group-meta"></span></div>
+                  <div class="phone-room"><strong id="chat-group-name">群聊</strong><span id="chat-group-meta"></span></div>
                 <span class="chat-more" aria-hidden="true">···</span>
               </div>
               <div id="chat-messages" class="chat-messages" aria-label="剧内聊天记录" tabindex="0"></div>
-              <footer class="phone-composer" aria-hidden="true"><span class="voice-icon">◖</span><span class="phone-field">按住说话</span><span>☺</span><span>+</span></footer>
+              <footer class="phone-composer" aria-hidden="true"><span class="voice-icon">◖</span><span class="phone-field">输入消息</span><span>☺</span><span>+</span></footer>
               <div class="phone-bottom" aria-hidden="true"></div>
             </div>
           </div>
@@ -119,6 +133,7 @@
               <p><code>许棠：我还在站台。</code> 显示为左侧对白。</p>
               <p><code>我：在原地等我。</code> 显示为右侧对白。</p>
               <p><code>[群名] 夜班调度群</code> 与 <code>[时间] 02:11</code> 设置手机界面。</p>
+              <p><code>[时间分隔] 昨天 22:13</code> 在聊天中插入一行时间。</p>
               <p><code>[系统] 监控离线</code> 插入提示，<code>[停顿] 2</code> 留出两秒。</p>
               <p>点击素材库卡片插入剧本。预览播放时会按顺序出现画面并播放声音。</p>
               <p><code>[音乐] 停止</code> 或 <code>[环境声] 停止</code> 结束循环铺底。</p>
