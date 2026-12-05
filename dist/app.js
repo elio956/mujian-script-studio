@@ -70,6 +70,7 @@
   const KEYBOARD_HOLD_TIME = 0.16;
   const KEYBOARD_CLOSE_TIME = 0.22;
   const MAX_TYPING_TIME = 10;
+  const DEFAULT_TYPING_SPEED = 1.5;
   const IDLE_TYPING = { phase: "", progress: 0, text: "", candidate: "", key: "" };
   const get = (id) => document.getElementById(id);
   const editor = get("script-input");
@@ -94,6 +95,8 @@
   const draftStatus = get("draft-status");
   const playButton = get("play-preview");
   const restartButton = get("restart-preview");
+  const typingSpeedControl = get("typing-speed");
+  const typingSpeedValue = get("typing-speed-value");
   const progress = get("preview-progress");
   const currentTime = get("current-time");
   const durationTime = get("duration-time");
@@ -112,6 +115,7 @@
   let draft = {
     title: DEFAULT_TITLE, script: DEFAULT_SCRIPT, images: [], media: [],
     wallpaper: { selected: "default", custom: null }, avatars: new Map(), phoneTheme: "day",
+    typingSpeed: DEFAULT_TYPING_SPEED,
   };
   let avatarLibraryView;
   let database;
@@ -209,6 +213,10 @@
     return avatars;
   }
 
+  function validTypingSpeed(value) {
+    return Number.isFinite(value) && value >= 1 && value <= 2 ? Math.round(value * 10) / 10 : DEFAULT_TYPING_SPEED;
+  }
+
   function readDraft(raw, portable = false) {
     if ((raw?.version !== 1 && raw?.version !== 2) || typeof raw.title !== "string" || raw.title.length > 120 ||
         typeof raw.script !== "string" || raw.script.length > MAX_SCRIPT) {
@@ -222,14 +230,15 @@
     const wallpaper = readWallpaper(raw.wallpaper);
     const avatars = readAvatars(raw.avatars ?? []);
     const phoneTheme = raw.phoneTheme === "night" ? "night" : "day";
-    return { title: raw.title, script: raw.script, images: safeImages(raw.images ?? []), media, wallpaper, avatars, phoneTheme };
+    const typingSpeed = validTypingSpeed(raw.typingSpeed);
+    return { title: raw.title, script: raw.script, images: safeImages(raw.images ?? []), media, wallpaper, avatars, phoneTheme, typingSpeed };
   }
 
   function snapshot() {
-    const { title, script, images, media, wallpaper, phoneTheme } = draft;
+    const { title, script, images, media, wallpaper, phoneTheme, typingSpeed } = draft;
     const avatars = Array.from(draft.avatars, ([speaker, value]) => AVATAR_ID.test(value)
       ? { speaker, assetId: value } : { speaker, data: value });
-    return { version: 2, title, script, images, media, wallpaper, avatars, phoneTheme };
+    return { version: 2, title, script, images, media, wallpaper, avatars, phoneTheme, typingSpeed };
   }
 
   function openMediaDatabase() {
@@ -356,7 +365,7 @@
       typingLength += keys.length ? keys.length * KEYSTROKE_TIME : 0.18;
       return { end: typingLength, textEnd, pinyin, keys };
     });
-    const speed = Math.max(1, typingLength / MAX_TYPING_TIME);
+    const speed = Math.max(1, typingLength / MAX_TYPING_TIME) * draft.typingSpeed;
     const inputAt = start + KEYBOARD_OPEN_TIME;
     const sendAt = inputAt + typingLength / speed + CHECK_MESSAGE_TIME;
     return { inputAt, sendAt, steps, speed };
@@ -794,10 +803,10 @@
     animation = window.requestAnimationFrame(tick);
   }
 
-  function applyScript(fullPreview = true, follow = true) {
+  function applyScript(fullPreview = true, follow = true, previewTime = 0) {
     setPlaying(false);
     timeline = parse(editor.value);
-    time = fullPreview ? timeline.duration : 0;
+    time = fullPreview ? timeline.duration : Math.min(previewTime, timeline.duration);
     progress.max = String(timeline.duration || 0.01);
     progress.disabled = !timeline.duration;
     playButton.disabled = !timeline.duration;
@@ -807,6 +816,9 @@
     window.MujianTimeline?.update(timeline);
     applyWallpaper();
     applyPhoneTheme();
+    typingSpeedControl.value = String(draft.typingSpeed);
+    typingSpeedControl.setAttribute("aria-valuetext", `${draft.typingSpeed}倍`);
+    typingSpeedValue.value = `${draft.typingSpeed.toFixed(1)}×`;
     if (assetTab === "avatars") updateAvatarSpeakers();
     syncGutter();
     setWarning();
@@ -1410,7 +1422,7 @@
       const records = restorePortableMedia(raw);
       const alreadyEdited = draft.script !== DEFAULT_SCRIPT || draft.title !== DEFAULT_TITLE || draft.images.length ||
         draft.media.length || draft.wallpaper.selected !== "default" || draft.wallpaper.custom || draft.avatars.size ||
-        draft.phoneTheme !== "day";
+        draft.phoneTheme !== "day" || draft.typingSpeed !== DEFAULT_TYPING_SPEED;
       if (alreadyEdited && !window.confirm("导入会替换当前剧本和素材。继续导入？")) return;
       if (records.length) await writeMedia(records);
       stopAudition();
@@ -1475,6 +1487,16 @@
     setPlaying(false);
     time = 0;
     draw();
+  });
+  typingSpeedControl.addEventListener("input", () => {
+    const speed = validTypingSpeed(typingSpeedControl.valueAsNumber);
+    if (speed === draft.typingSpeed) return;
+    const wasRunning = running;
+    const atEnd = time >= timeline.duration;
+    draft.typingSpeed = speed;
+    applyScript(atEnd, false, time);
+    if (wasRunning && time < timeline.duration - 0.03) toggle();
+    queueSave();
   });
   progress.addEventListener("input", () => {
     time = +progress.value;

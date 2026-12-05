@@ -201,6 +201,11 @@
     <section id="timeline-panel" class="panel timeline-panel" aria-labelledby="timeline-title">
       <header class="panel-head timeline-head">
         <h2 id="timeline-title">时间轴与素材轨道</h2>
+        <div class="typing-speed-control">
+          <label for="typing-speed">打字速度</label>
+          <input type="range" id="typing-speed" min="1" max="2" step="0.1" value="1.5" aria-valuetext="1.5倍">
+          <output id="typing-speed-value" for="typing-speed">1.5×</output>
+        </div>
         <div class="preview-controls">
           <button type="button" class="control-button play-button" id="play-preview" aria-label="播放预览" title="播放预览" aria-pressed="false"><i aria-hidden="true"></i></button>
           <button type="button" class="control-button restart-button" id="restart-preview" aria-label="从头预览" title="从头预览">归零</button>

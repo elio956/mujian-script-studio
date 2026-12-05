@@ -10,10 +10,36 @@
 
 .timeline-head {
   border-bottom: 1px solid var(--line);
+  column-gap: clamp(8px, 1.5vw, 22px);
 }
 
 .timeline-head h2 {
   flex: none;
+}
+
+.typing-speed-control {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: clamp(5px, .7vw, 9px);
+  color: var(--muted);
+  font-size: .78rem;
+  white-space: nowrap;
+}
+
+.typing-speed-control input {
+  inline-size: clamp(54px, 8vw, 104px);
+  block-size: 24px;
+  margin: 0;
+  accent-color: var(--timeline-playhead);
+}
+
+.typing-speed-control output {
+  min-inline-size: 4ch;
+  color: var(--ink);
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
 }
 
 .timeline-head .preview-controls {
@@ -260,5 +286,10 @@
     padding-inline: 8px 4px;
     font-size: .73rem;
   }
+}
+
+@media (max-width: 350px) {
+  .typing-speed-control { flex-basis: 100%; }
+  .typing-speed-control input { inline-size: min(38%, 100px); }
 }
 
