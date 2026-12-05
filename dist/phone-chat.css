@@ -38,7 +38,14 @@
   background: #354d48;
 }
 
-.preview-panel .phone { container-type: inline-size; }
+.preview-panel .phone { container-type: size; }
+
+.phone-screen {
+  --phone-composer-height: clamp(25px, 5.85cqh, 46px);
+  --phone-home-height: clamp(11px, 3.6cqh, 26px);
+  /* When input is open, the composer, tray, and home area occupy the lower 47%. */
+  --phone-tray-height: max(88px, calc(47cqh - var(--phone-composer-height) - var(--phone-home-height)));
+}
 .phone-screen,
 .phone-screen[data-phone-theme='day'] {
   --phone-chrome: #f7f8f8;
@@ -106,7 +113,7 @@
 :root[data-theme='dark'] .phone-screen[data-phone-theme='night'] { color-scheme: dark; }
 
 .phone-screen .phone-status {
-  --status-height: clamp(27px, 12.4cqi, 43px);
+  --status-height: clamp(22px, 5.2cqh, 43px);
   --battery-fill: #20784a;
   height: var(--status-height);
   flex-basis: var(--status-height);
@@ -266,9 +273,11 @@
 
 .phone-screen .chat-messages {
   --wallpaper-tint: var(--chat-paper);
-  padding: 4px clamp(8px, 3.8cqi, 16px) clamp(12px, 4.2cqi, 18px);
+  padding: 4px clamp(8px, 3.8cqi, 16px) clamp(4px, 1.26cqh, 12px);
   scrollbar-color: var(--phone-scroll) transparent;
 }
+.phone-screen .conversation-items > .conversation-item:last-child .chat-row,
+.phone-screen .conversation-items > :is(.chat-system, .chat-timestamp):last-child { margin-block-end: 0; }
 .phone-screen .chat-messages[data-wallpaper='cool'] { --wallpaper-tint: var(--chat-cool); }
 .phone-screen .chat-messages[data-wallpaper='warm'] { --wallpaper-tint: var(--chat-warm); }
 .phone-screen .chat-messages[data-wallpaper='custom'] {
@@ -427,22 +436,20 @@
 }
 
 .phone-screen .phone-typing-keyboard {
-  --key-height: clamp(16px, 10.3cqi, 37px);
   --key-gap: clamp(2px, 1.28cqi, 5px);
   --key-padding: clamp(4px, 2.5cqi, 9px);
   --candidate-height: clamp(15px, 8.4cqi, 31px);
-  --keyboard-height: calc(4 * var(--key-height) + var(--candidate-height) + 4 * var(--key-gap) + 2 * var(--key-padding) + 1px);
-  flex: 0 0 calc(var(--phone-keyboard-progress, 1) * var(--keyboard-height));
+  flex: 0 0 calc(var(--phone-keyboard-progress, 1) * var(--phone-tray-height));
   min-block-size: 0;
   overflow: hidden;
   background: var(--phone-keyboard-deck);
 }
 .phone-screen .phone-keyboard-sheet {
   display: grid;
-  block-size: var(--keyboard-height);
+  block-size: var(--phone-tray-height);
   padding: var(--key-padding);
   border-block-start: 1px solid var(--phone-keyboard-line);
-  grid-template-rows: var(--candidate-height) 1fr;
+  grid-template-rows: var(--candidate-height) minmax(0, 1fr);
   gap: var(--key-gap);
 }
 .phone-screen .phone-keyboard-candidates {
@@ -468,7 +475,7 @@
 .phone-screen .phone-keyboard-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, .72fr);
-  grid-template-rows: repeat(4, var(--key-height));
+  grid-template-rows: repeat(4, minmax(0, 1fr));
   gap: var(--key-gap);
 }
 .phone-screen .phone-typing-key {
@@ -517,6 +524,7 @@
   filter: brightness(.84);
   transform: translateY(1px);
 }
+.phone-screen .phone-bottom { flex-basis: var(--phone-home-height); }
 .phone-screen:has(.phone-typing-keyboard:not([hidden])) .phone-bottom { background: var(--phone-keyboard-deck); }
 .phone-screen .phone-bottom::after { background: var(--phone-icon); }
 

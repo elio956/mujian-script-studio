@@ -1,6 +1,6 @@
 .phone-screen .phone-chat-head {
   --chat-header-glyph-size: clamp(14px, 6.1cqi, 24px);
-  flex-basis: clamp(33px, 10.8cqi, 50px);
+  flex-basis: clamp(26px, 5cqh, 50px);
   min-block-size: 0;
   grid-template-columns: var(--chat-header-glyph-size) minmax(0, 1fr) var(--chat-header-glyph-size);
   gap: clamp(4px, 1.5cqi, 9px);
@@ -57,7 +57,7 @@
 
 .phone-screen .phone-composer {
   --composer-glyph-size: clamp(20px, 7.4cqi, 32px);
-  flex-basis: clamp(28px, 10.2cqi, 46px);
+  flex-basis: var(--phone-composer-height);
   gap: clamp(3px, 1.8cqi, 9px);
   padding-inline: clamp(5px, 2.35cqi, 12px);
 }

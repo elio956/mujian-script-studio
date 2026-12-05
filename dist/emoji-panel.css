@@ -1,9 +1,15 @@
-.phone-screen .phone-emoji-panel {
-  --emoji-height: clamp(128px, 72cqi, 294px);
+.phone-screen {
   --emoji-paper: #e9ebec;
+}
+
+.phone-screen[data-phone-theme="night"] {
+  --emoji-paper: #273031;
+}
+
+.phone-screen .phone-emoji-panel {
   --emoji-press: #c8e4d8;
   --emoji-send: #22815d;
-  flex: 0 0 calc(var(--emoji-panel-progress, 1) * var(--emoji-height));
+  flex: 0 0 calc(var(--emoji-panel-progress, 1) * var(--phone-tray-height));
   min-block-size: 0;
   overflow: hidden;
   background: var(--emoji-paper);
@@ -11,15 +17,16 @@
 }
 
 .phone-screen[data-phone-theme="night"] .phone-emoji-panel {
-  --emoji-paper: #273031;
   --emoji-press: #3b5c51;
   --emoji-send: #247d5d;
 }
 
+.phone-screen:has(.phone-emoji-panel:not([hidden])) .phone-bottom { background: var(--emoji-paper); }
+
 .phone-screen .phone-emoji-sheet {
   display: grid;
   grid-template-rows: auto auto auto minmax(0, 1fr) auto;
-  block-size: var(--emoji-height);
+  block-size: var(--phone-tray-height);
   border-top: 1px solid var(--phone-line);
 }
 
