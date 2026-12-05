@@ -159,7 +159,10 @@
       const label = clipLabel(event, model.assets);
       if (!label) continue;
       const seekTo = eventSeekTime(event);
-      clips.push({ lane, label, at: start, seekTo, end: Math.min(duration, Math.max(start + 0.06, end)) });
+      clips.push({
+        lane, label, at: start, seekTo, line: event.line, type: event.type,
+        end: Math.min(duration, Math.max(start + 0.06, end)),
+      });
     }
     return clips.reverse();
   }
@@ -174,6 +177,10 @@
         const control = element("button", "timeline-clip", clip.label);
         control.type = "button";
         control.dataset.seekTo = String(clip.seekTo);
+        if (clip.type === "time") control.dataset.timeMarker = "";
+        if (clip.lane === "talk" && Number.isInteger(clip.line) && clip.line > 0) {
+          control.dataset.scriptLine = String(clip.line);
+        }
         control.title = clip.label + " · " + timeText(clip.at);
         control.setAttribute("aria-label", "定位到 " + timeText(clip.at) + " " + clip.label);
         control.style.left = clip.at / duration * 100 + "%";
@@ -211,9 +218,13 @@
   }
 
   surface.addEventListener("click", (event) => {
-    const clip = event.target.closest("[data-seek-to]");
+    const clip = event.target.closest(".timeline-clip[data-seek-to]");
     if (clip) {
-      seek(Number(clip.dataset.seekTo));
+      const { seekTo, scriptLine } = clip.dataset;
+      seek(Number(seekTo));
+      if (scriptLine) {
+        document.dispatchEvent(new CustomEvent("mujian:script-line", { detail: { line: Number(scriptLine) } }));
+      }
       return;
     }
     const field = event.target.closest("[data-timeline-seek]");

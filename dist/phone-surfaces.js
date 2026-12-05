@@ -31,6 +31,7 @@
   function history(events, sceneTime, characterName, isOwn) {
     const rooms = new Map([[GROUP, { records: [], incoming: [] }]]);
     const notifications = [];
+    const privateNotifications = [];
     let clock = sceneTime;
     for (const event of events) {
       if (event.type === "time") clock = event.text;
@@ -46,9 +47,10 @@
         record.notificationId = notifications.length;
         room.incoming.push(record);
         notifications.push(record);
+        if (event.type === "privateMessage") privateNotifications.push(record);
       }
     }
-    return { rooms, notifications };
+    return { rooms, notifications, privateNotifications };
   }
 
   function arrived(records, time) {
@@ -284,10 +286,10 @@
     }
 
     function draw(force = false) {
-      const notifications = model.phoneHistory.notifications;
+      const { notifications, privateNotifications } = model.phoneHistory;
       const count = arrived(notifications, time);
       const currentClock = clock();
-      const latest = notifications[count - 1];
+      const latest = privateNotifications[arrived(privateNotifications, time) - 1];
       const canShow = latest && time < latest.event.at + BANNER_DURATION && time < model.duration;
       const panelOpen = showCenter || quick;
       const viewerVisible = screen.querySelector(".phone-media-viewer:not([hidden])");

@@ -191,6 +191,33 @@
 .timeline-clip:hover { border-color: var(--timeline-playhead); }
 .timeline-clip:focus-visible { outline-offset: -2px; }
 
+.timeline-field:has(.timeline-clip[data-time-marker]) { min-height: 34px; }
+.timeline-field:has(.timeline-clip[data-time-marker]) .timeline-clip:not([data-time-marker]) { top: 12px; bottom: 3px; }
+
+.timeline-clip[data-time-marker] {
+  display: grid;
+  place-items: center;
+  top: 1px;
+  bottom: auto;
+  min-width: 16px;
+  height: 10px;
+  padding: 0;
+  border-radius: 3px;
+  background: var(--clip-ink);
+  color: var(--clip-bg);
+  font-size: 0;
+}
+
+.timeline-clip[data-time-marker]::before {
+  width: 6px;
+  height: 6px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  content: "";
+}
+
+.timeline-clip[data-time-marker]:focus-visible { outline-color: var(--clip-bg); }
+
 .timeline-playhead-area {
   position: absolute;
   z-index: 2;

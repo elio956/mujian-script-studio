@@ -149,6 +149,10 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
 button.line-number { display: flex; justify-content: flex-end; align-items: flex-start; padding: 0 12px 0 0; border: 0; background: transparent; color: #41664c; font: inherit; font-variant-numeric: inherit; cursor: pointer; }
 button.line-number:hover, button.line-number:focus-visible { background: #e8f0e2; }
 button.line-number:focus-visible { outline: 1px solid currentColor; outline-offset: -1px; }
+button.line-number[aria-current="location"] {
+  background: var(--hover, #e8f0e2);
+  box-shadow: inset 3px 0 var(--accent, #53825c);
+}
 #script-input { flex: 1; width: 100%; min-width: 0; padding-left: 12px; padding-right: 13px; resize: none; outline-offset: -2px; color: #202c24; background: transparent; overflow-y: auto; tab-size: 4; caret-color: #487144; scrollbar-width: thin; scrollbar-color: #c4d2c2 transparent; }
 #script-input::placeholder { color: #657366; opacity: 1; }
 #script-input::selection { background: #dceccb; }

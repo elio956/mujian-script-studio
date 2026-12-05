@@ -162,6 +162,7 @@
   let gutterMirror;
   let gutterWidth = 0;
   let gutterEntryLine;
+  let locatedScriptLine;
   const phoneSurfaces = window.MujianPhoneSurfaces.create(phoneScreen, {
     avatar: avatarIdentity,
     drawRow: (event, assets) => drawEvent(event, assets, false),
@@ -528,7 +529,7 @@
     let lineNumber;
 
     function add(type, text, speaker = "我", mediaAsset = null, appearance = "", expression) {
-      const event = { type, text, speaker, media: mediaAsset };
+      const event = { type, text, speaker, media: mediaAsset, line: lineNumber };
       const isMessage = type === "message" || type === "privateMessage";
       const parts = expression ? [{ text: emojiComposer.symbol(expression), emoji: expression }]
         : isMessage ? emojiComposer.split(text, emojiLookup) : [];
@@ -714,8 +715,8 @@
   }
 
   function drawEvent(event, assets, trackAttachment = true) {
-    if (event.type === "system" || event.type === "timestamp") {
-      return chatRenderer.renderCenter(event.text, event.type);
+    if (event.type === "system" || event.type === "timestamp" || event.type === "time") {
+      return chatRenderer.renderCenter(event.text, event.type === "system" ? "system" : "timestamp");
     }
     const displayName = characterName(event.speaker);
     const speaker = event.speaker;
@@ -931,7 +932,7 @@
     let storyTime = timeline.sceneTime;
     for (const [index, event] of timeline.events.slice(0, count).entries()) {
       if (event.type === "time") storyTime = event.text;
-      else if (event.type !== "viewMedia" && event.type !== "privateMessage" && index >= (appendOnly ? renderedCount : 0) && (!Object.hasOwn(MEDIA_GROUPS, event.type) ||
+      if (event.type !== "viewMedia" && event.type !== "privateMessage" && index >= (appendOnly ? renderedCount : 0) && (!Object.hasOwn(MEDIA_GROUPS, event.type) ||
           event.type === "voice" || event.type === "video")) fragment.append(drawEvent(event, timeline.assets));
     }
     if (!fragment.childNodes.length && !timeline.events.length) {
@@ -1064,6 +1065,7 @@
     activeView = undefined;
     dismissedView = undefined;
     manualEmoji = undefined;
+    locatedScriptLine = undefined;
     timeline = parse(editor.value);
     emojiComposer.catalogTiles(timeline.emojiList, timeline.extraEmoji);
     time = fullPreview ? timeline.duration : Math.min(previewTime, timeline.duration);
@@ -1129,6 +1131,7 @@
         counter.dataset.seekTo = String(seconds);
         counter.title = `定位第 ${number} 行 · ${clock(seconds)}`;
         counter.setAttribute("aria-label", `定位第 ${number} 行，${clock(seconds)}`);
+        if (number === locatedScriptLine) counter.setAttribute("aria-current", "location");
         counter.tabIndex = -1;
         firstButton ??= counter;
         if (number === gutterEntryLine) tabButton = counter;
@@ -1144,17 +1147,33 @@
   }
 
   function revealGutterLine(button) {
-    if (button.offsetTop < editor.scrollTop) editor.scrollTop = button.offsetTop;
-    else if (button.offsetTop >= editor.scrollTop + editor.clientHeight) {
-      editor.scrollTop = button.offsetTop - editor.clientHeight + Math.min(button.offsetHeight, editor.clientHeight);
-    }
+    const top = button.offsetTop;
+    const bottom = top + Math.min(button.offsetHeight, editor.clientHeight);
+    if (top < editor.scrollTop) editor.scrollTop = top;
+    else if (bottom > editor.scrollTop + editor.clientHeight) editor.scrollTop = bottom - editor.clientHeight;
     lineNumbers.scrollTop = editor.scrollTop;
   }
+
+  function locateScriptLine(button) {
+    lineNumbers.querySelector("[aria-current='location']")?.removeAttribute("aria-current");
+    locatedScriptLine = Number(button.dataset.line);
+    button.setAttribute("aria-current", "location");
+    revealGutterLine(button);
+  }
+
+  document.addEventListener("mujian:script-line", ({ detail }) => {
+    if (!Number.isInteger(detail?.line)) return;
+    const button = lineNumbers.querySelector(`button[data-line="${detail.line}"]`);
+    if (!button) return;
+    locateScriptLine(button);
+    button.scrollIntoView({ block: "nearest", inline: "nearest" });
+    lineNumbers.scrollTop = editor.scrollTop;
+  });
 
   lineNumbers.addEventListener("click", (event) => {
     const button = event.target.closest("button[data-line]");
     if (!button) return;
-    revealGutterLine(button);
+    locateScriptLine(button);
     window.MujianTimeline.seek(Number(button.dataset.seekTo), true);
   });
 
