@@ -17,7 +17,7 @@
   const PHOTO_VIEW_HOLD = 2;
   const MAX_IMAGE_BYTES = 950000;
   const MAX_IMAGE_TOTAL = 3000000;
-  const MAX_IMAGES = 24;
+  const MAX_IMAGES = 64;
   const MAX_AVATAR_DATA = 40000;
   const MAX_AVATAR_TOTAL = 480000;
   const MAX_AVATAR_COUNT = MAX_LINES;
@@ -29,6 +29,7 @@
   const MAX_IMPORT = 64 * 1024 * 1024;
   const ART_FORMAT = /^data:image\/(?:png|jpeg|webp|gif|avif);base64,[a-z0-9+/]+={0,2}$/i;
   const CLIPBOARD_IMAGE_FORMATS = ["image/gif", "image/webp", "image/png", "image/jpeg", "image/avif"];
+  const IMAGE_PASTE_CATEGORIES = new Set(["images", "emoji", "stickers"]);
   const AUDIO_TYPE = /^audio\/(?:mpeg|mp3|mp4|x-m4a|aac|wav|wave|x-wav|ogg|webm|flac|x-flac)$/i;
   const VIDEO_TYPE = /^video\/(?:mp4|webm)$/i;
   const USER_MEDIA_ID = /^usr-[a-z0-9_-]{1,60}$/i;
@@ -39,8 +40,10 @@
     voice: { command: "语音", label: "角色语音", icon: "◖", gain: 0.82 },
     video: { command: "视频", label: "监控与镜头", icon: "▣", gain: 0.65 },
   };
+  const AUDIO_FILTERS = new Set(["bgm", "sfx", "ambience", "voice"]);
   const MEDIA_COMMANDS = new Map(Object.entries(MEDIA_GROUPS).map(([kind, group]) => [group.command, kind]));
-  const STOCK_MEDIA = new Map((Array.isArray(window.STUDIO_STOCK_MEDIA) ? window.STUDIO_STOCK_MEDIA : [])
+  const STOCK_MEDIA = new Map([window.STUDIO_STOCK_MEDIA, window.STUDIO_CURATED_AUDIO]
+    .filter(Array.isArray).flat()
     .filter((item) => /^stock-[a-z0-9_-]+$/i.test(item?.id) &&
       (Object.hasOwn(MEDIA_GROUPS, item.category) || item.category === "images" || item.category === "stickers") &&
       typeof item.name === "string" && typeof item.src === "string" &&
@@ -121,8 +124,10 @@
   const avatarLibraryTools = get("avatar-library-tools");
   const avatarLibrarySpeaker = get("avatar-library-speaker");
   const tabs = get("asset-tabs");
+  const audioFilters = get("audio-filters");
   const material = get("material-file");
   const uploadMaterial = get("upload-material");
+  const uploadVideo = get("upload-video");
   const uploadLabel = get("upload-label");
   const pasteMaterial = get("paste-material");
   const cropSticker = get("crop-sticker");
@@ -157,6 +162,7 @@
   let renderedTyping = IDLE_TYPING;
   let manualEmoji;
   let assetTab = "emoji";
+  let audioFilter = "sfx";
   let announcement = "";
   let saveTimer;
   let dirty = false;
@@ -200,7 +206,8 @@
   }
 
   function safeImages(raw) {
-    if (!Array.isArray(raw) || raw.length > MAX_IMAGES) throw new Error("素材清单格式不正确。");
+    if (!Array.isArray(raw)) throw new Error("素材清单格式不正确。");
+    if (raw.length > MAX_IMAGES) throw new Error(`最多可保存 ${MAX_IMAGES} 张自定义图片和表情。`);
     const ids = new Set();
     let total = 0;
     return raw.map((image) => {
@@ -1616,27 +1623,51 @@
     avatarLibraryView?.setSelected(resolvedAvatar(current));
   }
 
+  function mediaAssetCard(asset) {
+    const { category, id, name } = asset;
+    const group = MEDIA_GROUPS[category];
+    const entry = node("div", "asset-item");
+    entry.dataset.media = category;
+    entry.dataset.assetId = id;
+    const tile = assetButton(name, asset.icon || group.icon, () => insertLine(`[${group.command}] ${id}`));
+    tile.title = [tile.title, asset.description, [asset.author, asset.license].filter(Boolean).join(" · ")]
+      .filter(Boolean).join("\n");
+    const preview = node("button", "asset-audition", category === "video" ? "试播" : "试听");
+    preview.type = "button";
+    preview.title = `${preview.textContent}${name}`;
+    preview.setAttribute("aria-label", preview.title);
+    preview.setAttribute("aria-pressed", "false");
+    preview.addEventListener("click", () => auditionMedia(asset, preview));
+    entry.append(tile, preview);
+    return entry;
+  }
+
   function drawGallery() {
     gallery.dataset.category = assetTab;
     const choosingAvatars = assetTab === "avatars";
     const stickerCategory = assetTab === "emoji" || assetTab === "stickers";
-    uploadLabel.textContent = assetTab === "video" ? "添加视频" : MEDIA_GROUPS[assetTab] ? "添加音频"
+    const choosingImages = assetTab === "images";
+    const choosingAudio = AUDIO_FILTERS.has(assetTab);
+    const canPaste = IMAGE_PASTE_CATEGORIES.has(assetTab);
+    uploadLabel.textContent = choosingAudio ? "添加音频"
       : assetTab === "wallpaper" ? "添加背景" : stickerCategory ? "添加表情" : "添加图片";
-    pasteMaterial.hidden = !stickerCategory;
+    pasteMaterial.hidden = !canPaste;
     cropSticker.hidden = assetTab !== "stickers";
     uploadMaterial.hidden = choosingAvatars;
+    uploadVideo.hidden = !choosingImages;
+    audioFilters.hidden = !choosingAudio;
     avatarLibraryTools.hidden = !choosingAvatars;
     avatarLibraryView = null;
     gallery.setAttribute("aria-label", choosingAvatars ? "为选定角色设置头像" : "点击素材插入剧本");
-    assetTypeNote.hidden = !stickerCategory;
+    assetTypeNote.hidden = !canPaste;
     assetTypeNote.textContent = assetTab === "stickers" ? "可粘贴图片、导入 GIF，或从聊天截图裁切。"
-      : stickerCategory ? "内置 WeChat Online 表情，也可粘贴小表情图片。" : "";
-    const categoryButtons = tabs.querySelectorAll("[data-assets]");
-    for (const button of categoryButtons) {
-      const selected = button.dataset.assets === assetTab;
-      button.setAttribute("aria-pressed", String(selected));
-      if (button.getAttribute("role") === "tab") button.setAttribute("aria-selected", String(selected));
-      button.classList.toggle("is-active", selected);
+      : stickerCategory ? "内置 WeChat Online 表情，也可粘贴小表情图片。"
+        : choosingImages ? "截图或复制图片后，按 Ctrl+V 或 ⌘V 加入素材库。" : "";
+    for (const button of tabs.querySelectorAll("[data-assets]")) {
+      button.setAttribute("aria-pressed", String(button.dataset.assets === (choosingAudio ? "audio" : assetTab)));
+    }
+    for (const button of audioFilters.querySelectorAll("[data-audio-category]")) {
+      button.setAttribute("aria-pressed", String(button.dataset.audioCategory === audioFilter));
     }
     if (choosingAvatars) {
       updateAvatarSpeakers();
@@ -1648,6 +1679,7 @@
     }
     const items = document.createDocumentFragment();
     const stock = [...STOCK_MEDIA.values()].filter((item) => item.category === assetTab);
+    const customMedia = draft.media.map((id) => userMedia.get(id)).filter(Boolean);
     if (assetTab === "emoji") {
       for (const { id, name, src } of timeline.emojiList) {
         const tile = assetButton(name, src || id, () => insertLine(id, "emoji"), Boolean(src));
@@ -1661,30 +1693,20 @@
     } else if (assetTab === "wallpaper") {
       for (const [id, name] of WALLPAPERS) items.append(wallpaperTile(id, name));
       if (draft.wallpaper.custom) items.append(wallpaperTile("custom", "自定义图片", draft.wallpaper.custom.data));
-    } else if (assetTab === "images") {
+    } else if (choosingImages) {
       for (const image of [...stock, ...draft.images.filter((image) => !image.kind)]) {
         items.append(assetButton(image.name, image.src || image.data, () => insertLine(`[图片] ${image.id}`), true));
       }
-    } else {
-      const group = MEDIA_GROUPS[assetTab];
-      const custom = draft.media.map((id) => userMedia.get(id)).filter((item) => item?.category === assetTab);
-      for (const asset of [...stock, ...custom]) {
-        const entry = node("div", "asset-item");
-        entry.dataset.media = assetTab;
-        const tile = assetButton(asset.name, asset.icon || group.icon, () => insertLine(`[${group.command}] ${asset.id}`));
-        const preview = node("button", "asset-audition", assetTab === "video" ? "试播" : "试听");
-        preview.type = "button";
-        preview.title = `${preview.textContent}${asset.name}`;
-        preview.setAttribute("aria-label", preview.title);
-        preview.setAttribute("aria-pressed", "false");
-        preview.addEventListener("click", () => auditionMedia(asset, preview));
-        entry.append(tile, preview);
-        items.append(entry);
+      for (const asset of customMedia.filter((item) => item.category === "video")) {
+        items.append(mediaAssetCard(asset));
+      }
+    } else if (choosingAudio) {
+      for (const asset of [...stock, ...customMedia.filter((item) => item.category === assetTab)]) {
+        items.append(mediaAssetCard(asset));
       }
     }
     if (!items.childNodes.length) {
-      items.append(node("div", "asset-empty", `添加${assetTab === "images" ? "图片" :
-        assetTab === "video" ? "视频" : "音频"}后，可点击素材插入剧本`));
+      items.append(node("div", "asset-empty", `添加${choosingImages ? "图片" : "音频"}后，可点击素材插入剧本`));
     }
     gallery.replaceChildren(items);
   }
@@ -1784,8 +1806,9 @@
     setWarning();
   }
 
-  async function importClipboardStickers() {
+  async function importClipboardImages() {
     const category = assetTab;
+    const label = category === "images" ? "图片" : "表情";
     try {
       const items = await navigator.clipboard.read();
       const files = [];
@@ -1794,7 +1817,7 @@
         if (!type) continue;
         const blob = await item.getType(type);
         const extension = type.split("/")[1];
-        files.push(new File([blob], `粘贴的表情-${files.length + 1}.${extension}`, { type }));
+        files.push(new File([blob], `粘贴的${label}-${files.length + 1}.${extension}`, { type }));
       }
       if (files.length) {
         await addImages(files, category);
@@ -1803,7 +1826,7 @@
     } catch {
       // The keyboard paste event remains available when direct clipboard access is restricted.
     }
-    announcement = "先复制表情图片，再回到此页按 Ctrl+V 或 ⌘V。";
+    announcement = `先复制${label}，再回到此页按 Ctrl+V 或 ⌘V。`;
     setWarning();
   }
 
@@ -2122,12 +2145,22 @@
     },
     onDismiss: dismissManualEmoji,
   });
+  function selectAssetTab(category) {
+    if (category === assetTab) return;
+    stopAudition();
+    assetTab = category;
+    drawGallery();
+  }
   tabs.addEventListener("click", (event) => {
     const button = event.target.closest("[data-assets]");
-    if (!button || button.dataset.assets === assetTab) return;
-    stopAudition();
-    assetTab = button.dataset.assets;
-    drawGallery();
+    if (!button) return;
+    selectAssetTab(button.dataset.assets === "audio" ? audioFilter : button.dataset.assets);
+  });
+  audioFilters.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-audio-category]");
+    if (!button) return;
+    audioFilter = button.dataset.audioCategory;
+    selectAssetTab(audioFilter);
   });
   const snippets = { message: "角色名：", notification: "[系统] ", pause: "[停顿] 2" };
   for (const button of document.querySelectorAll("[data-insert]")) {
@@ -2136,18 +2169,21 @@
       if (snippet) insertLine(snippet);
     });
   }
-  uploadMaterial.addEventListener("click", () => {
-    material.dataset.uploadCategory = assetTab;
-    material.multiple = assetTab !== "wallpaper";
-    material.accept = assetTab === "video" ? "video/mp4,video/webm,.mp4,.webm"
-      : MEDIA_GROUPS[assetTab] ? "audio/*,.mp3,.wav,.m4a,.aac,.ogg,.opus,.flac,.webm"
+  function openMaterialPicker(category) {
+    material.dataset.uploadCategory = category;
+    material.multiple = category !== "wallpaper";
+    material.accept = category === "video" ? "video/mp4,video/webm,.mp4,.webm"
+      : AUDIO_FILTERS.has(category) ? "audio/*,.mp3,.wav,.m4a,.aac,.ogg,.opus,.flac,.webm"
         : "image/png,image/jpeg,image/webp,image/gif,image/avif";
     material.click();
-  });
-  pasteMaterial.addEventListener("click", importClipboardStickers);
+  }
+  uploadMaterial.addEventListener("click", () => openMaterialPicker(assetTab));
+  uploadVideo.addEventListener("click", () => openMaterialPicker("video"));
+  pasteMaterial.addEventListener("click", importClipboardImages);
   window.MujianStickerCrop?.connect(cropSticker, (file) => addImages([file], "stickers"));
   window.addEventListener("paste", (event) => {
-    if (event.target === groupInput || event.target === groupCountInput || (assetTab !== "emoji" && assetTab !== "stickers")) return;
+    if (event.defaultPrevented || event.target === groupInput || event.target === groupCountInput ||
+        !IMAGE_PASTE_CATEGORIES.has(assetTab)) return;
     const clipboard = event.clipboardData;
     const files = Array.from(clipboard?.files ?? []).filter((file) => CLIPBOARD_IMAGE_FORMATS.includes(file.type));
     if (!files.length) {

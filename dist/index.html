@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#f2f3ed">
-  <meta name="description" content="在幕间编写群聊剧本，实时预览手机画面，编排图片、配乐与监控镜头。">
+  <meta name="description" content="在幕间编写群聊剧本，实时预览手机画面，编排图片、视频和声音。">
   <title>幕间</title>
   <script src="./theme.js"></script>
   <link rel="stylesheet" href="./studio.css">
@@ -23,6 +23,7 @@
   <link rel="stylesheet" href="./sticker-crop.css">
   <link rel="stylesheet" href="./avatar-picker.css">
   <script defer src="./media-catalog.js"></script>
+  <script defer src="./curated-audio.js"></script>
   <script defer src="./timeline.js"></script>
   <script defer src="./sticker-crop.js"></script>
   <script defer src="./avatar-catalog.js"></script>
@@ -72,20 +73,24 @@
             <button type="button" class="button button-small" id="crop-sticker" hidden>从截图裁切</button>
             <button type="button" class="button button-small" id="paste-material" hidden>粘贴导入</button>
             <button type="button" class="button button-small" id="upload-material"><span aria-hidden="true">＋</span> <span id="upload-label">导入素材</span></button>
+            <button type="button" class="button button-small" id="upload-video" hidden>添加视频</button>
           </div>
           <input type="file" id="material-file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif,audio/*,video/mp4,video/webm" multiple hidden>
         </header>
-        <div id="asset-tabs" class="asset-tabs" aria-label="素材类别">
+        <div id="asset-tabs" class="asset-tabs" role="group" aria-label="素材类别">
           <button type="button" data-assets="emoji" aria-pressed="true">表情</button>
           <button type="button" data-assets="stickers" aria-pressed="false">表情包</button>
-          <button type="button" data-assets="images" aria-pressed="false">图片证据</button>
+          <button type="button" data-assets="images" aria-pressed="false">图片</button>
           <button type="button" data-assets="wallpaper" aria-pressed="false">手机背景</button>
           <button type="button" data-assets="avatars" aria-pressed="false">头像</button>
-          <button type="button" data-assets="bgm" aria-pressed="false">背景音乐</button>
-          <button type="button" data-assets="sfx" aria-pressed="false">提示音</button>
-          <button type="button" data-assets="ambience" aria-pressed="false">环境声</button>
-          <button type="button" data-assets="voice" aria-pressed="false">语音</button>
-          <button type="button" data-assets="video" aria-pressed="false">监控镜头</button>
+          <button type="button" data-assets="audio" aria-pressed="false" aria-controls="audio-filters">音效</button>
+        </div>
+        <div id="audio-filters" class="asset-tabs audio-filters" role="group" aria-label="音效筛选" hidden>
+          <button type="button" data-audio-category="bgm" aria-pressed="false">背景音乐</button>
+          <button type="button" data-audio-category="sfx" aria-pressed="true">提示音</button>
+          <button type="button" data-audio-category="ambience" aria-pressed="false">环境音</button>
+          <button type="button" data-audio-category="voice" aria-pressed="false">语音</button>
+          <a class="audio-credits-link" href="./media/audio-library/CREDITS.md" download>授权清单</a>
         </div>
         <div class="avatar-library-tools" id="avatar-library-tools" hidden>
           <label for="avatar-library-speaker">应用角色</label>

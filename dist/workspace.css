@@ -58,6 +58,23 @@
 }
 
 .library-panel .asset-tabs button { font-size: .83rem; }
+.library-panel .audio-filters {
+  align-items: center;
+  gap: 3px;
+  margin-block-start: -4px;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--inset, #f0f3eb);
+}
+.library-panel .audio-filters button { font-size: .77rem; }
+.audio-credits-link {
+  margin-inline: auto 5px;
+  color: var(--muted);
+  font-size: .75rem;
+  text-underline-offset: 2px;
+  white-space: nowrap;
+}
 
 .library-panel .asset-grid {
   display: grid;
@@ -83,12 +100,15 @@
   grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
 }
 
-.library-panel .asset-grid[data-category='images'] .asset-visual {
+.library-panel .asset-grid[data-category='images'] > .asset-tile .asset-visual {
   min-height: 0;
   aspect-ratio: 4 / 3;
 }
 
-.library-panel .asset-grid[data-category='images'] .asset-visual img { height: 100%; }
+.library-panel .asset-grid[data-category='images'] > .asset-tile .asset-visual img { height: 100%; }
+.library-panel .asset-grid[data-category='images'] > .asset-item[data-media='video'] {
+  grid-column: span 2;
+}
 
 .library-panel .asset-grid[data-category='emoji'] .asset-visual.is-image img {
   width: min(100%, 42px);
