@@ -1,0 +1,48 @@
+/*
+ * WeChat Online conversation preview, adapted 2026-12-05.
+ * The row width, text block and rotated tail come from CommonBlock.tsx and
+ * Text.tsx at d20abce202c4fa03823b11cd47f963e87a5921f6.
+ * Released under GNU GPL v3. See LICENSE and SOURCE.txt in this directory.
+ */
+
+.phone-screen .chat-row[data-chat-renderer="wechat-online"] {
+  --message-gap: clamp(7px, 3.35cqi, 12px);
+  max-inline-size: 85%;
+  gap: var(--message-gap);
+}
+
+.phone-screen .chat-row[data-chat-renderer="wechat-online"].is-own {
+  margin-inline-start: auto;
+}
+
+.phone-screen .chat-row[data-chat-renderer="wechat-online"] .chat-message {
+  max-inline-size: calc(100% - var(--chat-avatar-size) - var(--message-gap));
+}
+
+.phone-screen .chat-row[data-chat-renderer="wechat-online"] .chat-sender {
+  overflow-wrap: anywhere;
+}
+
+.phone-screen .chat-row[data-chat-renderer="wechat-online"] .chat-bubble {
+  padding: .5em .64em;
+  border-radius: clamp(4px, 2.2cqi, 8px);
+}
+
+.phone-screen .chat-row[data-chat-renderer="wechat-online"] .chat-bubble::before {
+  inset: .32em auto auto -1px;
+  width: 1.35em;
+  height: 1.35em;
+  clip-path: polygon(0 50%, 50% 100%, 0 100%);
+  transform: rotate(45deg);
+}
+
+.phone-screen .chat-row[data-chat-renderer="wechat-online"].is-own .chat-bubble::before {
+  inset-inline: auto -1px;
+  transform: rotate(-135deg);
+}
+
+.phone-screen :is(.chat-system, .chat-timestamp)[data-chat-renderer="wechat-online"] {
+  max-inline-size: 92%;
+  text-align: center;
+  overflow-wrap: anywhere;
+}

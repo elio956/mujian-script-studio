@@ -1,0 +1,33 @@
+WeChat Online conversation preview
+
+Upstream project
+https://github.com/caterpi11ar/wechat-online
+
+Source commit
+d20abce202c4fa03823b11cd47f963e87a5921f6
+
+Source components
+packages/web/src/pages/conversation/ConversationList/ConversationItem/CommonBlock.tsx
+packages/web/src/pages/conversation/ConversationList/ConversationItem/Text.tsx
+packages/web/src/pages/conversation/ConversationList/ConversationItem/CenterText.tsx
+
+Adaptation on 2026-12-05
+The phone preview uses a native DOM port of CommonBlock's message-row layout.
+Existing avatar and media elements are passed in by the screenplay player.
+The styles use its responsive dimensions and theme colors.
+
+The offline components.js module directly runs the unmodified Text.tsx and
+CenterText.tsx files in upstream/. Its adapters substitute the workbench's
+bubble body and plain scripted text for Text's row, Slate editor and reference
+editor while leaving its component logic unchanged.
+
+Source and rebuild
+The preferred source is in preview.js, preview.css, upstream/, adapter/ and
+build.cjs. Install the pinned upstream repository with its pnpm lockfile,
+then run node build.cjs with that checkout's packages/web directory.
+The bundled dependencies are React 18.3.1, React DOM 18.3.1 and
+tailwind-merge 2.6.0, all under MIT. The upstream lockfile supplies
+esbuild 0.21.5 for the build. See licenses/.
+
+License
+GNU General Public License version 3. See the accompanying LICENSE.

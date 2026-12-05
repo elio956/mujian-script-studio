@@ -75,6 +75,7 @@
   const editor = get("script-input");
   const scene = get("scene-title");
   const messages = get("chat-messages");
+  const chatRenderer = window.MujianWeChatOnline;
   const phoneScreen = messages.closest(".phone-screen");
   const typingKeyboard = get("phone-typing-keyboard");
   const typingText = get("phone-typing-text");
@@ -501,10 +502,9 @@
   }
 
   function drawEvent(event, assets) {
-    if (event.type === "system") return node("div", "chat-system", event.text);
-    if (event.type === "timestamp") return node("div", "chat-timestamp", event.text);
-    const own = isOwn(event.speaker);
-    const row = node("div", own ? "chat-row is-own" : "chat-row");
+    if (event.type === "system" || event.type === "timestamp") {
+      return chatRenderer.renderCenter(event.text, event.type);
+    }
     const displayName = characterName(event.speaker);
     const avatar = node("button", "chat-avatar");
     avatar.type = "button";
@@ -512,11 +512,9 @@
     avatar.title = `更换 ${displayName} 的头像`;
     avatar.setAttribute("aria-label", avatar.title);
     drawAvatar(avatar, displayName);
-    row.append(avatar);
-    const body = node("div", "chat-message");
-    if (!own) body.append(node("div", "chat-sender", event.speaker));
+    let content;
     if (event.type === "sticker") {
-      body.append(node("span", "chat-sticker", event.text));
+      content = node("span", "chat-sticker", event.text);
     } else if (event.type === "image") {
       const asset = assets.get(event.text);
       const imageClass = event.appearance === "sticker" ? "chat-pack-image"
@@ -525,9 +523,9 @@
       picture.alt = asset.name;
       picture.src = asset.src || asset.data;
       picture.decoding = "async";
-      body.append(picture);
+      content = picture;
     } else if (event.type === "voice") {
-      body.append(node("div", "chat-voice", `◖ ${event.media.name} · ${Math.ceil(event.media.duration)}″`));
+      content = node("div", "chat-voice", `◖ ${event.media.name} · ${Math.ceil(event.media.duration)}″`);
     } else if (event.type === "video") {
       const video = node("video", "chat-video");
       video.playsInline = true;
@@ -536,12 +534,11 @@
       video.src = event.media.src;
       video.setAttribute("aria-label", event.media.name);
       inlineVideos.set(event, video);
-      body.append(video);
+      content = video;
     } else {
-      body.append(node("div", "chat-bubble", event.text));
+      content = chatRenderer.renderText(event.text);
     }
-    row.append(body);
-    return row;
+    return chatRenderer.renderRow({ own: isOwn(event.speaker), sender: event.speaker, avatarNode: avatar, contentNode: content });
   }
 
   function typingStepIndex(steps, elapsed) {
