@@ -1,0 +1,98 @@
+.sender-picker {
+  --picker-fill: #fcfcf8;
+  --picker-line: #d3ded0;
+  --picker-field: #fff;
+  --picker-chip: #edf3e8;
+  --picker-hover: #dceacf;
+  --picker-action: #344d39;
+  --picker-action-text: #fff;
+  position: fixed;
+  z-index: 40;
+  width: min(299px, calc(100vw - 32px));
+  max-height: calc(100dvh - 20px);
+  overflow-y: auto;
+  padding: 11px;
+  color: var(--ink);
+  background: var(--picker-fill);
+  border: 1px solid var(--picker-line);
+  border-radius: 11px;
+  box-shadow: 0 12px 32px #24362c2b;
+}
+
+:root[data-theme="dark"] .sender-picker {
+  --picker-fill: #243229;
+  --picker-line: #486051;
+  --picker-field: #17241d;
+  --picker-chip: #344637;
+  --picker-hover: #415c44;
+  --picker-action: #c7e587;
+  --picker-action-text: #1c2a16;
+}
+
+.sender-picker-title {
+  margin: 0 0 8px;
+  font-size: .9rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.sender-picker-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.sender-picker-choice,
+.sender-picker-submit {
+  min-height: 31px;
+  padding: 4px 9px;
+  border: 1px solid var(--picker-line);
+  border-radius: 6px;
+  font-size: .875rem;
+}
+
+.sender-picker-choice {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+  background: var(--picker-chip);
+}
+
+.sender-picker-choice:hover { background: var(--picker-hover); }
+
+.sender-picker-form { display: flex; align-items: stretch; gap: 6px; }
+
+.sender-picker-name {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 8px;
+  color: var(--ink);
+  background: var(--picker-field);
+  border: 1px solid var(--picker-line);
+  border-radius: 6px;
+}
+
+.sender-picker-name::placeholder { color: var(--muted); }
+
+.sender-picker-submit {
+  color: var(--picker-action-text);
+  background: var(--picker-action);
+  border-color: transparent;
+}
+
+.sender-picker-submit:disabled { opacity: .47; cursor: default; }
+
+.sender-caret-mirror {
+  position: fixed;
+  top: -100000px;
+  left: 0;
+  box-sizing: border-box;
+  visibility: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  pointer-events: none;
+}
+

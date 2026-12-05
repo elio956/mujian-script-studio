@@ -86,5 +86,45 @@ window.STUDIO_STOCK_MEDIA = [
     "src": "./media/platform-still.jpg",
     "duration": 0,
     "icon": "▧"
+  },
+  {
+    "id": "stock-sticker-radio-ok",
+    "category": "stickers",
+    "name": "收到",
+    "src": "./media/sticker-radio-ok.png",
+    "duration": 0,
+    "icon": "✓"
+  },
+  {
+    "id": "stock-sticker-radio-quiet",
+    "category": "stickers",
+    "name": "别出声",
+    "src": "./media/sticker-radio-quiet.png",
+    "duration": 0,
+    "icon": "…"
+  },
+  {
+    "id": "stock-sticker-radio-there",
+    "category": "stickers",
+    "name": "在吗？",
+    "src": "./media/sticker-radio-there.png",
+    "duration": 0,
+    "icon": "?"
+  },
+  {
+    "id": "stock-sticker-radio-question",
+    "category": "stickers",
+    "name": "满头问号",
+    "src": "./media/sticker-radio-question.png",
+    "duration": 0,
+    "icon": "？"
+  },
+  {
+    "id": "stock-sticker-radio-alert",
+    "category": "stickers",
+    "name": "警觉",
+    "src": "./media/sticker-radio-alert.png",
+    "duration": 0,
+    "icon": "！"
   }
 ];
