@@ -27,6 +27,8 @@
 
   const scroll = element("div", "timeline-scroll");
   const surface = element("div", "timeline-surface");
+  const resizeReadout = element("output", "timeline-resize-readout");
+  resizeReadout.hidden = true;
   const axisRow = element("div", "timeline-row timeline-axis-row");
   const axisLabel = element("div", "timeline-label timeline-axis-label", "时间");
   const ruler = element("div", "timeline-field timeline-ruler");
@@ -56,12 +58,15 @@
   overlay.append(playhead);
   surface.append(overlay);
   scroll.append(surface);
-  host.append(scroll);
+  host.append(scroll, resizeReadout);
 
   let duration = 0;
   let position = 0;
   let trackWidth = 0;
   let labelWidth = 0;
+  const resizeHandles = new WeakMap();
+  let resize;
+  let resizeClick;
 
   function timeText(value, fractional = false) {
     const seconds = Math.max(0, value);
@@ -133,11 +138,14 @@
       const lane = groupByType.get(event.type);
       if (!lane || !Number.isFinite(event.at)) continue;
       const opensViewer = event.type === "viewMedia";
+      const trim = lane === "visual" && Number.isFinite(event.duration) ? event.trim : undefined;
       const start = opensViewer ? event.at : (event.typingStart ?? event.at);
       let end;
       if (opensViewer) {
         end = start + event.duration;
         nextViewer = start;
+      } else if (trim) {
+        end = event.at + event.duration;
       } else if (loopTypes.has(event.type)) {
         end = nextLoop.get(event.type) ?? duration;
         nextLoop.set(event.type, event.at);
@@ -152,7 +160,7 @@
       } else {
         end = nextVisual;
       }
-      if (lane === "visual" && !opensViewer) end = Math.min(end, nextViewer);
+      if (lane === "visual" && !opensViewer && !trim) end = Math.min(end, nextViewer);
       if (!opensViewer && (lane === "visual" || lane === "voice" || ["message", "system", "timestamp"].includes(event.type))) {
         nextVisual = start;
       }
@@ -160,14 +168,47 @@
       if (!label) continue;
       const seekTo = eventSeekTime(event);
       clips.push({
-        lane, label, at: start, seekTo, line: event.line, type: event.type,
+        lane, label, at: start, seekTo, line: event.line, type: event.type, trim,
         end: Math.min(duration, Math.max(start + 0.06, end)),
       });
     }
     return clips.reverse();
   }
 
+  function resizeValue(handle, seconds) {
+    const description = seconds.toFixed(2) + " 秒";
+    handle.setAttribute("aria-valuenow", String(seconds));
+    handle.setAttribute("aria-valuetext", description);
+    return description;
+  }
+
+  function makeResizeHandle(clip, button) {
+    const { trim, label, line, end } = clip;
+    if (!trim || !Number.isInteger(line) || line < 1) return null;
+    const { seconds, min, max } = trim;
+    if (![seconds, min, max].every(Number.isFinite)) return null;
+    const low = Math.ceil(min * 100 - 0.000001);
+    const high = Math.floor(max * 100 + 0.000001);
+    if (high <= low) return null;
+
+    const handle = element("div", "timeline-resize-handle");
+    handle.tabIndex = 0;
+    handle.dataset.clipResize = String(line);
+    handle.setAttribute("role", "slider");
+    handle.setAttribute("aria-label", label + "的停留时间");
+    handle.setAttribute("aria-valuemin", String(Math.min(seconds, low / 100)));
+    handle.setAttribute("aria-valuemax", String(Math.max(seconds, high / 100)));
+    handle.style.left = end / duration * 100 + "%";
+    handle.title = "停留 " + resizeValue(handle, seconds) + "，拖动调整";
+    button.dataset.clipTrimmable = "";
+    resizeHandles.set(handle, { clip, button, handle, seconds, low, high });
+    return handle;
+  }
+
   function update(model) {
+    if (resize) finishResize(false);
+    const focusedLine = resizeHandles.get(document.activeElement)?.clip.line;
+    let nextFocus;
     duration = Number.isFinite(model?.duration) ? Math.max(0, model.duration) : 0;
     drawRuler();
 
@@ -185,12 +226,19 @@
         control.setAttribute("aria-label", "定位到 " + timeText(clip.at) + " " + clip.label);
         control.style.left = clip.at / duration * 100 + "%";
         control.style.width = (clip.end - clip.at) / duration * 100 + "%";
-        fragments.get(clip.lane).append(control);
+        const fragment = fragments.get(clip.lane);
+        fragment.append(control);
+        const handle = makeResizeHandle(clip, control);
+        if (handle) {
+          fragment.append(handle);
+          if (clip.line === focusedLine) nextFocus = handle;
+        }
       }
     } else {
       fragments.get("talk").append(element("span", "timeline-empty", "写下对白或插入素材后，可在这里定位。"));
     }
     for (const [key, field] of lanes) field.replaceChildren(fragments.get(key));
+    nextFocus?.focus({ preventScroll: true });
     setTime(Math.min(position, duration));
   }
 
@@ -217,7 +265,130 @@
     if (reveal) revealPlayhead();
   }
 
+  function boundedSeconds(drag, seconds) {
+    return Math.max(drag.low, Math.min(drag.high, Math.round(seconds * 100))) / 100;
+  }
+
+  function publishResize(drag, seconds) {
+    if (Math.round(drag.seconds * 100) === Math.round(seconds * 100)) return;
+    const detail = { line: drag.clip.line, seconds };
+    document.dispatchEvent(new CustomEvent("mujian:clip-resize", { detail }));
+  }
+
+  function showResize(drag) {
+    const { clip, handle, button } = drag;
+    const scrollDelta = scroll.scrollLeft - drag.startScroll;
+    const delta = (drag.x - drag.startX + scrollDelta) / drag.pixelsPerSecond;
+    drag.nextSeconds = boundedSeconds(drag, drag.seconds + delta);
+    const end = clip.end + drag.nextSeconds - drag.seconds;
+    button.style.width = Math.max(0, end - clip.at) / duration * 100 + "%";
+    handle.style.left = Math.max(clip.at, end) / duration * 100 + "%";
+    resizeReadout.textContent = "停留 " + resizeValue(handle, drag.nextSeconds);
+    resizeReadout.hidden = false;
+  }
+
+  function followResizePointer() {
+    if (!resize?.started) return;
+    const { x, y } = resize;
+    const bounds = scroll.getBoundingClientRect();
+    if (y >= bounds.top - 24 && y <= bounds.bottom + 24) {
+      const before = scroll.scrollLeft;
+      if (x > bounds.right - 18) scroll.scrollLeft += 12;
+      else if (x < bounds.left + labelWidth + 18) scroll.scrollLeft -= 12;
+      if (before !== scroll.scrollLeft) showResize(resize);
+    }
+    resize.frame = requestAnimationFrame(followResizePointer);
+  }
+
+  function moveResize(event) {
+    if (resize?.pointerId !== event.pointerId) return;
+    resize.x = event.clientX;
+    resize.y = event.clientY;
+    if (!resize.started) {
+      const dx = Math.abs(resize.x - resize.startX);
+      const dy = Math.abs(resize.y - resize.startY);
+      if (dx < 3 || dx * 2 < dy) return;
+      resize.started = true;
+      surface.dataset.resizing = "";
+      resize.handle.dataset.resizing = "";
+      resize.button.dataset.resizing = "";
+      resize.frame = requestAnimationFrame(followResizePointer);
+    }
+    showResize(resize);
+  }
+
+  function finishResize(commit) {
+    const drag = resize;
+    resize = undefined;
+    const { clip, handle, button, pointerId, seconds, nextSeconds } = drag;
+    cancelAnimationFrame(drag.frame);
+    delete surface.dataset.resizing;
+    delete handle.dataset.resizing;
+    delete button.dataset.resizing;
+    resizeReadout.hidden = true;
+    handle.style.left = clip.end / duration * 100 + "%";
+    button.style.width = (clip.end - clip.at) / duration * 100 + "%";
+    resizeValue(handle, seconds);
+    if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
+    if (commit && drag.started) publishResize(drag, nextSeconds);
+  }
+
+  surface.addEventListener("pointerdown", (event) => {
+    if (resizeClick === event.pointerId) resizeClick = undefined;
+    const target = event.target.closest("[data-clip-resize]");
+    const handle = resizeHandles.get(target);
+    if (resize || !handle || event.button !== 0 || !event.isPrimary) return;
+    const pixelsPerSecond = target.parentElement.getBoundingClientRect().width / duration;
+    if (!Number.isFinite(pixelsPerSecond) || pixelsPerSecond <= 0) return;
+    resize = {
+      ...handle, pointerId: event.pointerId, pixelsPerSecond,
+      startX: event.clientX, startY: event.clientY, startScroll: scroll.scrollLeft,
+    };
+    resizeClick = event.pointerId;
+    target.focus({ preventScroll: true });
+    target.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  });
+  surface.addEventListener("pointermove", moveResize);
+  surface.addEventListener("pointerup", (event) => {
+    if (resize?.pointerId !== event.pointerId) return;
+    moveResize(event);
+    finishResize(true);
+  });
+  function cancelResize(event) {
+    if (resize?.pointerId === event.pointerId) finishResize(false);
+  }
+  surface.addEventListener("pointercancel", cancelResize);
+  surface.addEventListener("lostpointercapture", cancelResize);
+  scroll.addEventListener("scroll", () => {
+    if (resize?.started) showResize(resize);
+  }, { passive: true });
+  surface.addEventListener("keydown", (event) => {
+    const handle = resizeHandles.get(event.target);
+    if (!handle) return;
+    if (event.key === "Escape" && resize) {
+      finishResize(false);
+      event.preventDefault();
+      return;
+    }
+    if (resize) return;
+    const step = event.shiftKey ? 1 : 0.1;
+    let seconds;
+    if (event.key === "ArrowLeft" || event.key === "ArrowDown") seconds = handle.seconds - step;
+    else if (event.key === "ArrowRight" || event.key === "ArrowUp") seconds = handle.seconds + step;
+    else if (event.key === "Home") seconds = handle.low / 100;
+    else if (event.key === "End") seconds = handle.high / 100;
+    else return;
+    event.preventDefault();
+    publishResize(handle, boundedSeconds(handle, seconds));
+  });
+
   surface.addEventListener("click", (event) => {
+    if (resizeClick !== undefined && event.pointerId === resizeClick) {
+      resizeClick = undefined;
+      return;
+    }
+    if (event.target.closest("[data-clip-resize]")) return;
     const clip = event.target.closest(".timeline-clip[data-seek-to]");
     if (clip) {
       const { seekTo, scriptLine } = clip.dataset;

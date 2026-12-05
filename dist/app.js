@@ -5,6 +5,10 @@
   const MAX_SCRIPT = 100000;
   const MAX_LINES = 2500;
   const SCRIPT_COMMAND = /^(?:\[([^\]]+)\]|【([^】]+)】)\s*[:：]?\s*(.*)$/;
+  const SCRIPT_SECONDS = /^(\d+(?:\.\d+)?)\s*秒?$/;
+  const VISUAL_HOLD_COMMANDS = new Set(["图片", "表情包", "视频"]);
+  const VISUAL_HOLD_SUFFIX = /\s+(?:\[停留\]|【停留】)\s*[:：]?\s*(.*)$/;
+  const MIN_VISUAL_HOLD = 0.1;
   const ACTION_LINE = /^(?:(?:我|本人|me)\s*[:：]\s*)?<action:/i;
   const MEDIA_CLICK = /^(?:(?:我|本人|me)\s*[:：]\s*)?<action:click>\s*([^:：]{1,48})[:：]\s*(.+)$/i;
   const MEDIA_PRESS_TIME = 0.22;
@@ -447,6 +451,10 @@
     return { stages, end: point, sheet, lastEmoji };
   }
 
+  function visualHoldLimit(media) {
+    return Math.max(60, Math.ceil((media?.duration ?? 0) + 0.2));
+  }
+
   function scheduleScript(steps, clickedVideos) {
     let next = 0.35;
     let playThrough = 0;
@@ -478,15 +486,17 @@
         next = event.at;
       }
 
-      if (type === "video" && clickedVideos.has(event)) {
-        event.duration = CHAT_ASSET_HOLD;
+      if (type === "video" || type === "image" && event.appearance !== "expression") {
+        const defaultHold = type === "video" && !clickedVideos.has(event) ? media.duration + 0.2 : CHAT_ASSET_HOLD;
+        event.duration = event.visualHold ?? defaultHold;
+        event.trim = { seconds: event.duration, min: MIN_VISUAL_HOLD, max: visualHoldLimit(media) };
         next += event.duration;
         continue;
       }
       if (media) {
         const length = MEDIA_GROUPS[type].loop ? Math.min(media.duration, 2.5) : media.duration;
         playThrough = Math.max(playThrough, next + length);
-        if (type === "video" || type === "voice") next += media.duration + 0.2;
+        if (type === "voice") next += media.duration + 0.2;
         continue;
       }
       if (type === "time" || MEDIA_GROUPS[type]?.loop) continue;
@@ -581,7 +591,10 @@
         continue;
       }
       if (command) {
-        const value = command[3].trim();
+        const content = command[3];
+        const holdSuffix = VISUAL_HOLD_COMMANDS.has(verb) ? content.match(VISUAL_HOLD_SUFFIX) : null;
+        const value = (holdSuffix ? content.slice(0, holdSuffix.index) : content).trim();
+        let assetEvent;
         if (verb === "群名") {
           group = value || group;
         } else if (verb === "人数") {
@@ -598,7 +611,7 @@
             errors.push(`第 ${index + 1} 行需要写成 [时间] 02:11。`);
           }
         } else if (verb === "停顿") {
-          const hold = value.match(/^(\d+(?:\.\d+)?)\s*秒?$/);
+          const hold = value.match(SCRIPT_SECONDS);
           if (!hold || +hold[1] > 60) errors.push(`第 ${index + 1} 行的停顿请填写 0 到 60 秒。`);
           else if (pendingView) {
             const offset = pendingView.hold ?? 0;
@@ -639,20 +652,29 @@
           }
         } else if (verb === "表情包") {
           const asset = assets.get(value);
-          if (asset?.kind === "sticker" || asset?.category === "stickers") add("image", value, actor, null, "sticker");
+          if (asset?.kind === "sticker" || asset?.category === "stickers") assetEvent = add("image", value, actor, null, "sticker");
           else if (value) errors.push(`第 ${index + 1} 行的表情包已不可用，请从素材库重新插入。`);
         } else if (verb === "图片") {
-          if (assets.has(value)) add("image", value, actor);
+          if (assets.has(value)) assetEvent = add("image", value, actor);
           else if (value) errors.push(`第 ${index + 1} 行的图片已不可用，请从素材区重新插入。`);
         } else if (MEDIA_COMMANDS.has(verb)) {
           const type = MEDIA_COMMANDS.get(verb);
           const asset = lookupMedia(value);
           if (value === "停止" && MEDIA_GROUPS[type].loop) add(type, value);
-          else if (asset?.category === type) add(type, value, actor, asset);
+          else if (asset?.category === type) assetEvent = add(type, value, actor, asset);
           else if (value) errors.push(`第 ${index + 1} 行的${MEDIA_GROUPS[type].label}已不可用，请从素材库重新插入。`);
         } else {
           add("message", line, "我");
           actor = "我";
+        }
+        if (assetEvent && holdSuffix) {
+          const seconds = Number(holdSuffix[1].match(SCRIPT_SECONDS)?.[1]);
+          const max = visualHoldLimit(assetEvent.media);
+          if (!Number.isFinite(seconds) || seconds < MIN_VISUAL_HOLD || seconds > max) {
+            errors.push(`第 ${lineNumber} 行的素材停留需填写 ${MIN_VISUAL_HOLD} 到 ${max} 秒。`);
+          } else {
+            assetEvent.visualHold = seconds;
+          }
         }
         continue;
       }
@@ -1213,6 +1235,40 @@
     if (keepPlayback && wasRunning && time < timeline.duration - 0.03) toggle();
     queueSave();
   }
+
+  document.addEventListener("mujian:clip-resize", ({ detail }) => {
+    if (!Number.isInteger(detail?.line) || !Number.isFinite(detail.seconds)) return;
+    const event = timeline?.lineEvents.get(detail.line);
+    if (!event?.trim) return;
+    const requested = Number(detail.seconds.toFixed(2));
+    const seconds = Math.max(event.trim.min, Math.min(event.trim.max, requested));
+    if (Math.abs(seconds - event.trim.seconds) < 0.005) return;
+
+    // Keep the source line endings and replace only the dwell modifier.
+    const normalize = (text) => text.replace(/\r\n?/g, "\n");
+    const script = normalize(draft.script) === editor.value ? draft.script : editor.value;
+    const lines = script.split(/(\r\n|\r|\n)/);
+    const lineIndex = (event.line - 1) * 2;
+    const raw = lines[lineIndex];
+    const line = raw.trimEnd();
+    const suffixStart = line.match(VISUAL_HOLD_SUFFIX)?.index ?? line.length;
+    const suffix = ` [停留] ${seconds.toFixed(2)}`;
+    lines[lineIndex] = line.slice(0, suffixStart) + suffix + raw.slice(line.length);
+    const next = lines.join("");
+    if (next.length > MAX_SCRIPT) {
+      announcement = "剧本已达到最大长度。";
+      setWarning();
+      return;
+    }
+
+    const start = normalize(lines.slice(0, lineIndex).join("")).length;
+    const scroll = editor.scrollTop;
+    editor.setRangeText(suffix, start + suffixStart, start + line.length, "preserve");
+    editor.scrollTop = scroll;
+    if (time >= event.at + event.duration) time += seconds - event.duration;
+    else time = Math.min(time, event.at + seconds);
+    input(next, true);
+  });
 
   function writeGroupDirective(verb, value) {
     // Textareas normalize line endings, but an imported draft can retain them.
