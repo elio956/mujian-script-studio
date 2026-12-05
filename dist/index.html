@@ -20,6 +20,8 @@
   <script defer src="./sticker-crop.js"></script>
   <script defer src="./avatar-catalog.js"></script>
   <script defer src="./avatar-picker.js"></script>
+  <script defer src="./vendor/pinyin-pro/index.js"></script>
+  <script defer src="./typing-keys.js"></script>
   <script defer src="./app.js"></script>
   <script defer src="./sender-picker.js"></script>
 </head>
@@ -123,7 +125,37 @@
                 <span class="chat-more" aria-hidden="true">···</span>
               </div>
               <div id="chat-messages" class="chat-messages" aria-label="剧内聊天记录" tabindex="0"></div>
-              <footer class="phone-composer" aria-hidden="true"><span class="voice-icon">◖</span><span class="phone-field">输入消息</span><span>☺</span><span>+</span></footer>
+              <footer class="phone-composer" aria-hidden="true">
+                <span class="voice-icon">◖</span>
+                <div class="phone-field">
+                  <p class="phone-field-placeholder">输入消息</p>
+                  <div class="phone-field-value"><p id="phone-typing-text"></p></div>
+                </div>
+                <span>☺</span>
+                <span>+</span>
+              </footer>
+              <div id="phone-typing-keyboard" class="phone-typing-keyboard" aria-hidden="true" hidden>
+                <div class="phone-keyboard-sheet">
+                  <div class="phone-keyboard-candidates"><span id="phone-typing-candidate"></span></div>
+                  <div class="phone-keyboard-grid">
+                    <span class="phone-typing-key" data-typing-key="1"><b>1</b><small>标点</small></span>
+                    <span class="phone-typing-key" data-typing-key="2"><b>2</b><small>ABC</small></span>
+                    <span class="phone-typing-key" data-typing-key="3"><b>3</b><small>DEF</small></span>
+                    <span class="phone-typing-key phone-typing-key--control" data-typing-key="backspace">⌫</span>
+                    <span class="phone-typing-key" data-typing-key="4"><b>4</b><small>GHI</small></span>
+                    <span class="phone-typing-key" data-typing-key="5"><b>5</b><small>JKL</small></span>
+                    <span class="phone-typing-key" data-typing-key="6"><b>6</b><small>MNO</small></span>
+                    <span class="phone-typing-key phone-typing-key--control" data-typing-key="，">，</span>
+                    <span class="phone-typing-key" data-typing-key="7"><b>7</b><small>PQRS</small></span>
+                    <span class="phone-typing-key" data-typing-key="8"><b>8</b><small>TUV</small></span>
+                    <span class="phone-typing-key" data-typing-key="9"><b>9</b><small>WXYZ</small></span>
+                    <span class="phone-typing-key phone-typing-key--control" data-typing-key="。">。</span>
+                    <span class="phone-typing-key phone-typing-key--control">拼音</span>
+                    <span class="phone-typing-key phone-typing-key--space" data-typing-key="space">空格</span>
+                    <span id="phone-send-button" class="phone-typing-key" aria-label="发送">↑</span>
+                  </div>
+                </div>
+              </div>
               <div class="phone-bottom" aria-hidden="true"></div>
             </div>
           </div>

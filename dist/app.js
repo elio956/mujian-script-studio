@@ -61,11 +61,26 @@
     ["🆘", "求救"], ["⚠️", "注意"], ["🔦", "手电筒"], ["🚨", "警报"],
   ];
   const WALLPAPERS = new Map([["default", "浅灰"], ["cool", "雾蓝"], ["warm", "暖米"]]);
+  const GRAPHEMES = typeof Intl.Segmenter === "function" ? new Intl.Segmenter("zh", { granularity: "grapheme" }) : null;
+  const T9_DIGITS = "22233344455566677778889999";
+  const KEYBOARD_OPEN_TIME = 0.26;
+  const KEYSTROKE_TIME = 0.13;
+  const CHECK_MESSAGE_TIME = 0.24;
+  const SEND_PRESS_TIME = 0.14;
+  const KEYBOARD_HOLD_TIME = 0.16;
+  const KEYBOARD_CLOSE_TIME = 0.22;
+  const MAX_TYPING_TIME = 10;
+  const IDLE_TYPING = { phase: "", progress: 0, text: "", candidate: "", key: "" };
   const get = (id) => document.getElementById(id);
   const editor = get("script-input");
   const scene = get("scene-title");
   const messages = get("chat-messages");
   const phoneScreen = messages.closest(".phone-screen");
+  const typingKeyboard = get("phone-typing-keyboard");
+  const typingText = get("phone-typing-text");
+  const typingCandidate = get("phone-typing-candidate");
+  const typingKeys = new Map(Array.from(typingKeyboard?.querySelectorAll("[data-typing-key]") ?? [],
+    key => [key.dataset.typingKey, key]));
   const phoneThemeToggle = get("phone-theme-toggle");
   const groupName = get("chat-group-name");
   const groupInput = get("chat-group-input");
@@ -107,6 +122,7 @@
   let editingGroupDraft;
   let renderedTimeline;
   let renderedCount = -1;
+  let renderedTyping = IDLE_TYPING;
   let assetTab = "emoji";
   let announcement = "";
   let saveTimer;
@@ -317,6 +333,34 @@
     return isOwn(speaker) ? "我" : speaker;
   }
 
+  function prepareTyping(text, start) {
+    const characters = GRAPHEMES
+      ? Array.from(GRAPHEMES.segment(text), part => part.segment)
+      : Array.from(text);
+    const phonetics = window.MujianTypingKeys?.forText?.(text) ?? [];
+    let characterIndex = 0;
+    let textEnd = 0;
+    let typingLength = 0;
+    const steps = characters.map(character => {
+      const syllable = phonetics[characterIndex]?.toLowerCase().replaceAll("ü", "v") ?? "";
+      const pinyin = /\p{Script=Han}/u.test(character) && /^[a-z]+$/.test(syllable) ? syllable : "";
+      const letters = pinyin || (/^[a-z]$/i.test(character) ? character.toLowerCase() : "");
+      const keys = Array.from(letters, letter => T9_DIGITS[letter.charCodeAt(0) - 97]);
+      if (character === " ") keys.push("space");
+      else if (character === "," || character === "，") keys.push("，");
+      else if (character === "." || character === "。") keys.push("。");
+      else if (/^[1-9]$/.test(character)) keys.push(character);
+      characterIndex += Array.from(character).length;
+      textEnd += character.length;
+      typingLength += keys.length ? keys.length * KEYSTROKE_TIME : 0.18;
+      return { end: typingLength, textEnd, pinyin, keys };
+    });
+    const speed = Math.max(1, typingLength / MAX_TYPING_TIME);
+    const inputAt = start + KEYBOARD_OPEN_TIME;
+    const sendAt = inputAt + typingLength / speed + CHECK_MESSAGE_TIME;
+    return { inputAt, sendAt, steps, speed };
+  }
+
   function parse(script) {
     const events = [];
     const audioEvents = [];
@@ -335,6 +379,12 @@
 
     function add(type, text, speaker = "我", mediaAsset = null, appearance = "") {
       const event = { type, text, speaker, at: next, media: mediaAsset };
+      if (type === "message" && isOwn(speaker)) {
+        event.typingStart = next;
+        event.typing = prepareTyping(text, next);
+        event.at = event.typing.sendAt + SEND_PRESS_TIME;
+        next = event.at;
+      }
       if (appearance) event.appearance = appearance;
       events.push(event);
       if (Object.hasOwn(MEDIA_GROUPS, type) && type !== "video") audioEvents.push(event);
@@ -494,6 +544,69 @@
     return row;
   }
 
+  function typingStepIndex(steps, elapsed) {
+    let first = 0;
+    let last = steps.length;
+    while (first < last) {
+      const middle = (first + last) >>> 1;
+      if (steps[middle].end <= elapsed) first = middle + 1;
+      else last = middle;
+    }
+    return first;
+  }
+
+  function typingState(pending, sent) {
+    if (pending?.typing && time >= pending.typingStart) {
+      const { inputAt, sendAt, speed, steps } = pending.typing;
+      if (time < inputAt) {
+        return { ...IDLE_TYPING, phase: "opening", progress: (time - pending.typingStart) / KEYBOARD_OPEN_TIME };
+      }
+      if (time >= sendAt) {
+        return { ...IDLE_TYPING, phase: "sending", progress: 1, text: pending.text };
+      }
+      const elapsed = (time - inputAt) * speed;
+      const index = typingStepIndex(steps, elapsed);
+      const step = steps[index];
+      if (!step) return { ...IDLE_TYPING, phase: "typing", progress: 1, text: pending.text };
+      const previous = steps[index - 1];
+      const start = previous?.end ?? 0;
+      const keyProgress = (elapsed - start) / (step.end - start) * step.keys.length;
+      const keyIndex = Math.floor(keyProgress);
+      return {
+        phase: "typing",
+        progress: 1,
+        text: pending.text.slice(0, previous?.textEnd ?? 0),
+        candidate: step.pinyin.slice(0, keyIndex + 1),
+        key: keyProgress - keyIndex < 0.7 ? step.keys[keyIndex] ?? "" : "",
+      };
+    }
+    if (sent?.typing) {
+      const closing = (time - sent.at - KEYBOARD_HOLD_TIME) / KEYBOARD_CLOSE_TIME;
+      if (closing < 1) return { ...IDLE_TYPING, phase: "settled", progress: 1 - Math.max(0, closing) };
+    }
+    return IDLE_TYPING;
+  }
+
+  function showTyping(state) {
+    if (!typingKeyboard || !typingText) return;
+    const phaseChanged = state.phase !== renderedTyping.phase;
+    if (phaseChanged) {
+      typingKeyboard.hidden = !state.phase;
+      if (state.phase) phoneScreen.dataset.typingPhase = state.phase;
+      else delete phoneScreen.dataset.typingPhase;
+    }
+    if (phaseChanged || state.progress !== renderedTyping.progress) {
+      phoneScreen.style.setProperty("--phone-keyboard-progress", state.progress.toFixed(3));
+    }
+    if (state.text !== renderedTyping.text) typingText.textContent = state.text;
+    if (typingCandidate && state.candidate !== renderedTyping.candidate) typingCandidate.textContent = state.candidate;
+    if (state.key !== renderedTyping.key) {
+      typingKeys.get(renderedTyping.key)?.classList.remove("is-key-pressed");
+      typingKeys.get(state.key)?.classList.add("is-key-pressed");
+    }
+    renderedTyping = state;
+  }
+
   function draw(follow = true) {
     const limit = timeline.events.findIndex((event) => event.at > time);
     const count = limit < 0 ? timeline.events.length : limit;
@@ -503,10 +616,22 @@
     progress.style.setProperty("--progress", `${percent}%`);
     currentTime.textContent = clock(time);
     window.MujianTimeline?.setTime(time);
-    if (renderedTimeline === timeline && renderedCount === count) return;
+    const sameRows = renderedTimeline === timeline && renderedCount === count;
+    const typing = typingState(timeline.events[count], timeline.events[count - 1]);
+    const composerResizes = typing.progress !== renderedTyping.progress || typing.text !== renderedTyping.text ||
+      Boolean(typing.phase) !== Boolean(renderedTyping.phase);
+    if (sameRows && !composerResizes) {
+      showTyping(typing);
+      return;
+    }
 
     const previous = messages.scrollTop;
     const pinned = messages.scrollHeight - messages.clientHeight - previous < 30;
+    showTyping(typing);
+    if (sameRows) {
+      messages.scrollTop = follow || pinned ? messages.scrollHeight : previous;
+      return;
+    }
     const memberLabel = timeline.members ? `（${timeline.members}人）` : "";
     groupName.textContent = timeline.group;
     groupMeta.textContent = memberLabel;

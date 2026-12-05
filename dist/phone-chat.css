@@ -50,6 +50,13 @@
   --phone-scroll: #a5afb1;
   --phone-chip: #edf1f1;
   --phone-highlight: #438b72;
+  --phone-keyboard-deck: #dce9e5;
+  --phone-keyboard-line: #b9cdc7;
+  --phone-key: #f8fcfa;
+  --phone-control-key: #c8dbd5;
+  --phone-pressed-key: #adecce;
+  --phone-send-key: #216e57;
+  --phone-send-ink: #fff;
   --chat-paper: #eceeef;
   --chat-cool: #e1eaf0;
   --chat-warm: #ede8df;
@@ -77,6 +84,13 @@
   --phone-scroll: #637474;
   --phone-chip: #2d3939;
   --phone-highlight: #8ce0bb;
+  --phone-keyboard-deck: #1d2d30;
+  --phone-keyboard-line: #425f58;
+  --phone-key: #304448;
+  --phone-control-key: #3b5554;
+  --phone-pressed-key: #3d6e60;
+  --phone-send-key: #93dbb9;
+  --phone-send-ink: #112c24;
   --chat-paper: #192022;
   --chat-cool: #1b2730;
   --chat-warm: #252421;
@@ -374,5 +388,135 @@
   color: var(--phone-muted);
   font-size: var(--chat-caption-size);
 }
+.phone-screen .phone-field-placeholder,
+.phone-screen #phone-typing-text { margin: 0; }
+.phone-screen .phone-field-value { display: none; }
+.phone-screen:has(.phone-typing-keyboard:not([hidden])) .phone-field {
+  display: block;
+  height: auto;
+  min-height: clamp(19px, 8.4cqi, 31px);
+  padding: 2px 5px;
+  border-color: var(--phone-highlight);
+  color: var(--phone-ink);
+  font-size: clamp(.66rem, 3.8cqi, 1rem);
+}
+.phone-screen:has(.phone-typing-keyboard:not([hidden])) .phone-field-placeholder { display: none; }
+.phone-screen:has(.phone-typing-keyboard:not([hidden])) .phone-field-value {
+  display: flex;
+  min-block-size: 1.25em;
+  max-block-size: 2.5em;
+  flex-direction: column;
+  justify-content: flex-end;
+  overflow: hidden;
+  text-align: start;
+}
+.phone-screen #phone-typing-text {
+  flex: none;
+  line-height: 1.25;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.phone-screen #phone-typing-text::after {
+  display: inline-block;
+  inline-size: 1px;
+  block-size: .92em;
+  margin-inline-start: 1px;
+  background: var(--phone-highlight);
+  vertical-align: -.1em;
+  content: '';
+}
+
+.phone-screen .phone-typing-keyboard {
+  --key-height: clamp(16px, 10.3cqi, 37px);
+  --key-gap: clamp(2px, 1.28cqi, 5px);
+  --key-padding: clamp(4px, 2.5cqi, 9px);
+  --candidate-height: clamp(15px, 8.4cqi, 31px);
+  --keyboard-height: calc(4 * var(--key-height) + var(--candidate-height) + 4 * var(--key-gap) + 2 * var(--key-padding) + 1px);
+  flex: 0 0 calc(var(--phone-keyboard-progress, 1) * var(--keyboard-height));
+  min-block-size: 0;
+  overflow: hidden;
+  background: var(--phone-keyboard-deck);
+}
+.phone-screen .phone-keyboard-sheet {
+  display: grid;
+  block-size: var(--keyboard-height);
+  padding: var(--key-padding);
+  border-block-start: 1px solid var(--phone-keyboard-line);
+  grid-template-rows: var(--candidate-height) 1fr;
+  gap: var(--key-gap);
+}
+.phone-screen .phone-keyboard-candidates {
+  display: flex;
+  align-items: center;
+  min-inline-size: 0;
+  padding-inline: .35em;
+  border-radius: clamp(3px, 1.8cqi, 8px);
+  background: var(--phone-key);
+  color: var(--phone-ink);
+  font-size: clamp(.61rem, 3.55cqi, .92rem);
+}
+.phone-screen #phone-typing-candidate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.phone-screen #phone-typing-candidate:not(:empty) {
+  padding-inline: .28em;
+  border-radius: 3px;
+  background: var(--phone-pressed-key);
+}
+.phone-screen .phone-keyboard-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, .72fr);
+  grid-template-rows: repeat(4, var(--key-height));
+  gap: var(--key-gap);
+}
+.phone-screen .phone-typing-key {
+  display: flex;
+  min-inline-size: 0;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: clamp(0px, .2cqi, 1.5px);
+  border: 1px solid var(--phone-keyboard-line);
+  border-radius: clamp(3px, 1.8cqi, 8px);
+  background: var(--phone-key);
+  color: var(--phone-ink);
+  font-size: clamp(.53rem, 3.5cqi, .92rem);
+  font-weight: 620;
+  line-height: 1;
+}
+.phone-screen .phone-typing-key b {
+  font-size: clamp(.47rem, 3.4cqi, .85rem);
+  font-weight: 720;
+}
+.phone-screen .phone-typing-key small {
+  color: var(--phone-muted);
+  font-size: clamp(.33rem, 2.25cqi, .61rem);
+  letter-spacing: .035em;
+}
+.phone-screen .phone-typing-key--control { background: var(--phone-control-key); }
+.phone-screen .phone-typing-key--space { grid-column: span 2; }
+.phone-screen .phone-typing-key.is-key-pressed {
+  border-color: var(--phone-highlight);
+  background: var(--phone-pressed-key);
+  transform: translateY(1px);
+}
+.phone-screen #phone-send-button {
+  border-color: transparent;
+  background: var(--phone-send-key);
+  color: var(--phone-send-ink);
+  font-size: clamp(.73rem, 5.2cqi, 1.35rem);
+}
+.phone-screen:has(#phone-typing-text:empty) #phone-send-button {
+  border-color: var(--phone-keyboard-line);
+  background: var(--phone-control-key);
+  color: var(--phone-muted);
+}
+.phone-screen[data-typing-phase='sending'] #phone-send-button {
+  filter: brightness(.84);
+  transform: translateY(1px);
+}
+.phone-screen:has(.phone-typing-keyboard:not([hidden])) .phone-bottom { background: var(--phone-keyboard-deck); }
 .phone-screen .phone-bottom::after { background: var(--phone-icon); }
 

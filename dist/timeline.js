@@ -114,6 +114,7 @@
       const event = model.events[index];
       const lane = groupByType.get(event.type);
       if (!lane || !Number.isFinite(event.at)) continue;
+      const start = event.typingStart ?? event.at;
       let end;
       if (loopTypes.has(event.type)) {
         end = nextLoop.get(event.type) ?? duration;
@@ -129,11 +130,12 @@
         end = nextVisual;
       }
       if (event.type === "message" || event.type === "system" || event.type === "timestamp" || lane === "visual" || lane === "voice") {
-        nextVisual = event.at;
+        nextVisual = start;
       }
       const label = clipLabel(event, model.assets);
       if (!label) continue;
-      clips.push({ lane, label, at: event.at, end: Math.min(duration, Math.max(event.at + 0.06, end)) });
+      const seekTo = event.typingStart === undefined ? start : Math.ceil(start * 100) / 100;
+      clips.push({ lane, label, at: start, seekTo, end: Math.min(duration, Math.max(start + 0.06, end)) });
     }
     return clips.reverse();
   }
@@ -147,7 +149,7 @@
       for (const clip of collectClips(model)) {
         const control = element("button", "timeline-clip", clip.label);
         control.type = "button";
-        control.dataset.seekTo = String(clip.at);
+        control.dataset.seekTo = String(clip.seekTo);
         control.title = clip.label + " · " + timeText(clip.at);
         control.setAttribute("aria-label", "定位到 " + timeText(clip.at) + " " + clip.label);
         control.style.left = clip.at / duration * 100 + "%";
