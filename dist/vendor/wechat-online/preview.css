@@ -1,9 +1,21 @@
 /*
  * WeChat Online conversation preview, adapted 2026-12-05.
- * The row width, text block and rotated tail come from CommonBlock.tsx and
- * Text.tsx at d20abce202c4fa03823b11cd47f963e87a5921f6.
+ * The chat layout and colors come from the adapted WeChat Online components at
+ * d20abce202c4fa03823b11cd47f963e87a5921f6, scaled to the workbench device.
  * Released under GNU GPL v3. See LICENSE and SOURCE.txt in this directory.
  */
+
+.phone-screen[data-phone-theme="day"] {
+  --chat-paper: #f5f5f5;
+  --chat-outgoing: #8ce97f;
+}
+
+.phone-screen[data-phone-theme="day"] .phone-chat-head { background: #f5f5f5; }
+.phone-screen[data-phone-theme="day"] .phone-composer { background: #f6f6f6; }
+
+.phone-screen .conversation-items { display: flow-root; }
+.phone-screen .conversation-block { display: flex; flex-direction: column; align-items: flex-start; }
+.phone-screen .mine .conversation-block { align-items: flex-end; }
 
 .phone-screen .chat-row[data-chat-renderer="wechat-online"] {
   --message-gap: clamp(7px, 3.35cqi, 12px);
@@ -18,6 +30,40 @@
 .phone-screen .chat-row[data-chat-renderer="wechat-online"] .chat-message {
   max-inline-size: calc(100% - var(--chat-avatar-size) - var(--message-gap));
 }
+
+.phone-screen .conversation-media {
+  position: relative;
+  max-inline-size: 100%;
+}
+
+.phone-screen .upstream-video-play {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  inline-size: clamp(15px, 7.5cqi, 32px);
+  aspect-ratio: 1;
+  background: #0005;
+  color: #fff;
+  pointer-events: none;
+}
+
+.phone-screen .upstream-video-play svg { inline-size: 74%; block-size: 74%; }
+.phone-screen .conversation-media:has(video[data-playing]) .upstream-video-play { display: none; }
+
+.phone-screen .conversation-voice-message .chat-message {
+  inline-size: clamp(44px, var(--voice-length), 150px);
+}
+
+.phone-screen .conversation-voice-icon { display: grid; place-items: center; }
+.phone-screen .conversation-voice-icon svg { inline-size: 1.35em; block-size: 1.35em; }
+.phone-screen .is-own .conversation-voice-icon { transform: rotate(180deg); }
+.phone-screen .conversation-content .chat-voice { display: flex; align-items: center; gap: .25em; min-inline-size: max-content; }
+.phone-screen .conversation-content .chat-voice.flex-row-reverse { flex-direction: row-reverse; }
+.phone-screen .conversation-content .chat-voice::before { content: none; }
 
 .phone-screen .chat-row[data-chat-renderer="wechat-online"] .chat-sender {
   overflow-wrap: anywhere;

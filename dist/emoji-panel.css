@@ -18,14 +18,61 @@
 
 .phone-screen .phone-emoji-sheet {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
   block-size: var(--emoji-height);
   border-top: 1px solid var(--phone-line);
 }
 
-.phone-screen .phone-emoji-heading {
-  padding: clamp(4px, 2.2cqi, 10px) clamp(6px, 3.7cqi, 16px);
+.phone-screen .phone-emoji-tabs {
+  display: flex;
+  align-items: center;
+  gap: clamp(2px, 1cqi, 5px);
+  padding: clamp(2px, .9cqi, 4px) clamp(6px, 2.7cqi, 14px);
   background: var(--phone-chrome);
+}
+
+.phone-screen .phone-emoji-tab {
+  display: grid;
+  place-items: center;
+  inline-size: clamp(19px, 8.5cqi, 38px);
+  aspect-ratio: 1;
+  border-radius: clamp(3px, 1.3cqi, 6px);
+}
+
+.phone-screen .phone-emoji-tab-current { background: var(--phone-field); }
+
+.phone-screen .phone-emoji-tab-icon {
+  display: block;
+  inline-size: 66%;
+  aspect-ratio: 1;
+  object-fit: contain;
+}
+
+.phone-screen span.phone-emoji-tab-icon {
+  background: currentColor;
+  mask: var(--emoji-tab-icon) center / contain no-repeat;
+}
+
+.phone-screen .phone-emoji-tab-search { --emoji-tab-icon: url("./vendor/wechat-online/icons/search-outlined.svg"); }
+.phone-screen .phone-emoji-tab-sticker { --emoji-tab-icon: url("./vendor/wechat-online/icons/sticker-outlined.svg"); }
+.phone-screen .phone-emoji-tab-like { --emoji-tab-icon: url("./vendor/wechat-online/icons/like-outlined.svg"); }
+
+.phone-screen .phone-emoji-grip {
+  display: grid;
+  justify-items: center;
+  padding-block: clamp(3px, 1.4cqi, 7px);
+}
+
+.phone-screen .phone-emoji-grip span {
+  inline-size: clamp(20px, 11cqi, 50px);
+  block-size: clamp(2px, .85cqi, 4px);
+  border-radius: 999px;
+  background: var(--phone-scroll);
+  opacity: .55;
+}
+
+.phone-screen .phone-emoji-heading {
+  padding: clamp(1px, .7cqi, 4px) clamp(6px, 3.7cqi, 16px);
   font-size: var(--chat-caption-size);
   font-weight: 550;
 }

@@ -1,0 +1,27 @@
+WeChat Online emoji panel
+
+Source commit d20abce202c4fa03823b11cd47f963e87a5921f6
+https://github.com/caterpi11ar/wechat-online
+
+Source files
+packages/web/src/pages/conversation/ConversationFooter/EmojiPanel/index.tsx
+packages/web/src/pages/conversation/ConversationFooter/EmojiPanel/EmojiList.tsx
+packages/web/src/pages/conversation/ConversationFooter/EmojiPanel/FloatingButtons.tsx
+packages/web/src/assets/backspace.svg
+packages/web/src/assets/search-outlined.svg
+packages/web/src/assets/sticker-outlined.svg
+packages/web/src/assets/like-outlined.svg
+packages/web/src/assets/selfie-expression.png
+
+Adapted for the workbench on 2026-12-05
+EmojiPanel, EmojiList, and FloatingButtons render the emoji sheet, the eight
+column list, and its backspace and send controls. The workbench owns when the
+sheet opens, scrolls, selects, and sends through the corresponding HTML controls.
+Local emoji images retain upstream coordinate order and accept Unicode or
+uploaded expressions from a draft. The project's Jotai, Slate input and
+popup-resize behavior are replaced by the workbench's scripted playback and
+manual handling. The upstream tab icons and grip are presentational inside the
+scripted phone. The SVG masks set the root fill to black and retain upstream
+path data. The selfie icon is byte-identical to the pinned image.
+
+GNU General Public License version 3. See ../LICENSE.

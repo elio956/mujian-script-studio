@@ -14,12 +14,18 @@ const dependencies = path.resolve(upstreamPackage);
 const upstreamRequire = createRequire(path.join(dependencies, "package.json"));
 const viteRequire = createRequire(upstreamRequire.resolve("vite/package.json"));
 const { build } = viteRequire("esbuild");
-const originalText = path.join(__dirname, "upstream", "Text.tsx");
-const replacements = new Map([
-  ["./CommonBlock", "PlainCommonBlock.jsx"],
-  ["@/wechatComponents/SlateText", "PlainSlateText.jsx"],
-  ["./TextReference", "EmptyReference.jsx"],
-]);
+const replacements = {
+  "GroupConversation.tsx": {
+    "../conversation/ConversationFooter": "adapter/ScriptedChatFooter.jsx",
+    "../conversation/ConversationList": "upstream/ConversationList.tsx",
+    "../conversation/context": "adapter/ScriptedConversation.jsx",
+    "./GroupConversationHeader": "adapter/GroupConversationHeader.jsx",
+  },
+  "Text.tsx": {
+    "@/wechatComponents/SlateText": "adapter/PlainSlateText.jsx",
+    "./TextReference": "adapter/EmptyReference.jsx",
+  },
+};
 
 build({
   entryPoints: [path.join(__dirname, "adapter", "components-entry.jsx")],
@@ -28,6 +34,7 @@ build({
   define: { "process.env.NODE_ENV": '"production"' },
   platform: "browser",
   format: "iife",
+  loader: { ".svg": "text" },
   jsx: "automatic",
   bundle: true,
   minify: true,
@@ -36,10 +43,10 @@ build({
   plugins: [{
     name: "scripted-message-adapter",
     setup(context) {
-      context.onResolve({ filter: /CommonBlock|SlateText|TextReference/ }, args => {
-        if (args.importer !== originalText) return;
-        const filename = replacements.get(args.path);
-        if (filename) return { path: path.join(__dirname, "adapter", filename) };
+      context.onResolve({ filter: /Conversation|context|SlateText|TextReference/ }, args => {
+        if (path.dirname(args.importer) !== path.join(__dirname, "upstream")) return;
+        const filename = replacements[path.basename(args.importer)]?.[args.path];
+        if (filename) return { path: path.join(__dirname, filename) };
       });
     },
   }],

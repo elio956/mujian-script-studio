@@ -1,4 +1,4 @@
-WeChat Online conversation preview
+WeChat Online group conversation for the screenplay preview
 
 Upstream project
 https://github.com/caterpi11ar/wechat-online
@@ -6,28 +6,44 @@ https://github.com/caterpi11ar/wechat-online
 Source commit
 d20abce202c4fa03823b11cd47f963e87a5921f6
 
-Source components
-packages/web/src/pages/conversation/ConversationList/ConversationItem/CommonBlock.tsx
+Directly compiled from upstream
+packages/web/src/pages/group-conversation/index.tsx
 packages/web/src/pages/conversation/ConversationList/ConversationItem/Text.tsx
 packages/web/src/pages/conversation/ConversationList/ConversationItem/CenterText.tsx
 
-Adaptation on 2026-12-05
-The phone preview uses a native DOM port of CommonBlock's message-row layout.
-Existing avatar and media elements are passed in by the screenplay player.
-The styles use its responsive dimensions and theme colors.
+Compiled with workbench integration adaptations
+packages/web/src/pages/group-conversation/GroupConversationHeader.tsx
+packages/web/src/pages/conversation/ConversationList/index.tsx
+packages/web/src/pages/conversation/ConversationList/ConversationItem/CommonBlock.tsx
+packages/web/src/pages/conversation/ConversationList/ConversationItem/Image.tsx
+packages/web/src/pages/conversation/ConversationList/ConversationItem/Voice.tsx
+packages/web/src/pages/conversation/ConversationFooter/index.tsx
+packages/web/src/pages/conversation/ConversationFooter/Input/index.tsx
+packages/web/src/pages/conversation/ConversationFooter/BottomPopup.tsx
+packages/web/src/pages/conversation/ConversationFooter/EmojiPanel/
 
-The offline components.js module directly runs the unmodified Text.tsx and
-CenterText.tsx files in upstream/. Its adapters substitute the workbench's
-bubble body and plain scripted text for Text's row, Slate editor and reference
-editor while leaving its component logic unchanged.
+Adaptations
+The compiled group conversation renders the title, list, and footer together
+inside the workbench device. Its messages use the conversation blocks and
+type-specific components. Read-only content is supplied as escaped scripted
+text and local emoji images instead of using a second Slate editor. The
+workbench supplies the group name, sender, avatar, and message data instead
+of running a second router, authoring store, or message editor.
+
+Scrollable messages run in chronological order at explicit timeline positions.
+The avatar slot opens the workbench's avatar chooser. The image component uses
+local media URLs and a native video element with an upstream play icon. The
+voice block renders native artwork and duration while the timeline plays audio.
+The footer and emoji drawer use the screenplay's clock and accept local emoji
+uploads. The iPhone status bar and animated T9 input are workbench device features.
+See upstream/EMOJI-SOURCE.txt, emoji/SOURCE.txt and icons/SOURCE.txt for details.
 
 Source and rebuild
-The preferred source is in preview.js, preview.css, upstream/, adapter/ and
-build.cjs. Install the pinned upstream repository with its pnpm lockfile,
-then run node build.cjs with that checkout's packages/web directory.
-The bundled dependencies are React 18.3.1, React DOM 18.3.1 and
-tailwind-merge 2.6.0, all under MIT. The upstream lockfile supplies
-esbuild 0.21.5 for the build. See licenses/.
+The preferred source is in preview.css, upstream/, adapter/ and build.cjs.
+Install the pinned upstream repository with its pnpm lockfile, then run
+node build.cjs with that checkout's packages/web directory. The bundle uses
+React 18.3.1, React DOM 18.3.1 and tailwind-merge 2.6.0 under MIT. The upstream
+lockfile supplies esbuild 0.21.5 for the build. See licenses/.
 
 License
 GNU General Public License version 3. See the accompanying LICENSE.

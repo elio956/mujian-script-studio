@@ -80,6 +80,7 @@
   const editor = get("script-input");
   const scene = get("scene-title");
   const messages = get("chat-messages");
+  const messageRows = get("wechat-online-message-rows");
   const chatRenderer = window.MujianWeChatOnline;
   const emojiComposer = window.MujianEmojiComposer;
   const phoneScreen = messages.closest(".phone-screen");
@@ -582,41 +583,34 @@
       return chatRenderer.renderCenter(event.text, event.type);
     }
     const displayName = characterName(event.speaker);
-    const avatar = node("button", "chat-avatar");
-    avatar.type = "button";
-    avatar.dataset.character = displayName;
-    avatar.title = `更换 ${displayName} 的头像`;
-    avatar.setAttribute("aria-label", avatar.title);
-    drawAvatar(avatar, displayName);
-    let content;
+    const speaker = event.speaker;
+    const own = isOwn(speaker);
+    const info = { displayName, speaker, own };
     if (event.type === "sticker") {
       const item = event.emojiParts?.[0]?.emoji;
-      content = item?.src ? emojiComposer.visual(item, "chat-sticker-image") : node("span", "chat-sticker", event.text);
+      Object.assign(info, item?.src ? { kind: "image", src: item.src, name: item.name, imageClass: "chat-sticker-image" }
+        : { kind: "sticker", text: event.text });
     } else if (event.type === "image") {
       const asset = assets.get(event.text);
       const imageClass = event.appearance === "sticker" ? "chat-pack-image"
         : event.appearance === "expression" ? "chat-sticker-image" : "chat-image";
-      const picture = node("img", imageClass);
-      picture.alt = asset.name;
-      picture.src = asset.src || asset.data;
-      picture.decoding = "async";
-      content = picture;
+      Object.assign(info, { kind: "image", name: asset.name, src: asset.src || asset.data, imageClass });
     } else if (event.type === "voice") {
-      content = node("div", "chat-voice", `◖ ${event.media.name} · ${Math.ceil(event.media.duration)}″`);
+      Object.assign(info, { kind: "voice", name: event.media.name, duration: Math.ceil(event.media.duration) });
     } else if (event.type === "video") {
-      const video = node("video", "chat-video");
-      video.playsInline = true;
-      video.muted = true;
-      video.preload = "metadata";
-      video.src = event.media.src;
-      video.setAttribute("aria-label", event.media.name);
-      inlineVideos.set(event, video);
-      content = video;
+      Object.assign(info, { kind: "video", name: event.media.name, src: event.media.src, imageClass: "chat-video" });
     } else {
-      content = chatRenderer.renderText(event.text);
-      if (event.emojiParts?.some(part => part.emoji?.src)) content.replaceChildren(...emojiComposer.content(event.emojiParts));
+      const children = event.emojiParts ?? [{ text: event.text }];
+      Object.assign(info, { kind: "text", textContent: [{ type: "paragraph", children }] });
     }
-    return chatRenderer.renderRow({ own: isOwn(event.speaker), sender: event.speaker, avatarNode: avatar, contentNode: content });
+    const row = chatRenderer.renderMessage(info);
+    drawAvatar(row.querySelector(".chat-avatar"), displayName);
+    if (info.kind === "video") {
+      const video = row.querySelector("video");
+      video.muted = true;
+      inlineVideos.set(event, video);
+    }
+    return row;
   }
 
   function typingStepIndex(steps, elapsed) {
@@ -771,8 +765,8 @@
       fragment.append(node("div", "chat-empty", "在剧本区写下一条消息"));
     }
     phoneTime.textContent = storyTime;
-    if (appendOnly) messages.append(fragment);
-    else messages.replaceChildren(fragment);
+    if (appendOnly) messageRows.append(fragment);
+    else messageRows.replaceChildren(fragment);
     if (follow || pinned) messages.scrollTop = messages.scrollHeight;
     else messages.scrollTop = previous;
     renderedTimeline = timeline;

@@ -26,7 +26,6 @@
   <script defer src="./vendor/pinyin-pro/index.js"></script>
   <script defer src="./typing-keys.js"></script>
   <script defer src="./vendor/wechat-online/components.js"></script>
-  <script defer src="./vendor/wechat-online/preview.js"></script>
   <script defer src="./vendor/wechat-online/emoji/manifest.js"></script>
   <script defer src="./emoji-composer.js"></script>
   <script defer src="./app.js"></script>
@@ -122,37 +121,7 @@
                   <span class="battery">100</span>
                 </span>
               </div>
-              <div class="phone-chat-head">
-                <span class="chat-back" aria-hidden="true"></span>
-                <div class="phone-room">
-                  <button type="button" id="chat-group-name" title="修改群聊名称">群聊</button>
-                  <input type="text" id="chat-group-input" aria-label="修改群聊名称" autocomplete="off" enterkeyhint="done" hidden>
-                  <span id="chat-group-meta"></span>
-                </div>
-                <span class="chat-more" aria-hidden="true">···</span>
-              </div>
-              <div id="chat-messages" class="chat-messages" aria-label="剧内聊天记录" tabindex="0"></div>
-              <footer class="phone-composer">
-                <span class="phone-composer-control phone-composer-voice" aria-hidden="true"></span>
-                <div class="phone-field">
-                  <p class="phone-field-placeholder" aria-hidden="true"></p>
-                  <div class="phone-field-value"><p id="phone-typing-text"></p></div>
-                </div>
-                <button type="button" class="phone-composer-control phone-composer-toggle" id="phone-emoji-toggle" aria-label="打开表情面板" aria-controls="phone-emoji-panel" aria-expanded="false"></button>
-                <span class="phone-composer-control phone-composer-more" aria-hidden="true"></span>
-              </footer>
-              <section id="phone-emoji-panel" class="phone-emoji-panel" aria-label="表情面板" hidden>
-                <div class="phone-emoji-sheet">
-                  <div class="phone-emoji-heading"><span>所有表情</span></div>
-                  <div class="phone-emoji-scroll">
-                    <div class="phone-emoji-grid" id="phone-emoji-grid"></div>
-                  </div>
-                  <div class="phone-emoji-actions">
-                    <button type="button" id="phone-emoji-delete" aria-label="删除最后一个表情">⌫</button>
-                    <button type="button" id="phone-emoji-send" disabled>发送</button>
-                  </div>
-                </div>
-              </section>
+              <template id="wechat-online-chat-mount"></template>
               <div id="phone-typing-keyboard" class="phone-typing-keyboard" aria-hidden="true" hidden>
                 <div class="phone-keyboard-sheet">
                   <div class="phone-keyboard-candidates"><span id="phone-typing-candidate"></span></div>

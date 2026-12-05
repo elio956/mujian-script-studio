@@ -86,17 +86,9 @@
     lastPhase = undefined;
     lastTarget = undefined;
     tiles.clear();
-    const fragment = document.createDocumentFragment();
-    for (const item of catalog) {
-      const tile = document.createElement("button");
-      tile.type = "button";
-      tile.dataset.emojiChoice = item.id;
-      tile.title = item.name;
-      tile.setAttribute("aria-label", item.name);
-      tile.append(visual(item, "phone-emoji-image"));
-      tiles.set(item.id, { tile, item });
-      fragment.append(tile);
-    }
+    const fragment = window.MujianWeChatOnline.renderEmojiTiles(catalog);
+    const buttons = fragment.querySelectorAll("[data-emoji-choice]");
+    catalog.forEach((item, index) => tiles.set(item.id, { tile: buttons[index], item }));
     grid.replaceChildren(fragment);
   }
 

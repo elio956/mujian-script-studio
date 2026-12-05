@@ -1,102 +1,47 @@
-import { h } from "@/components/HashAssets";
-import { canBeDetected } from "@/components/NodeDetected";
-import useModeNavigate from "@/components/useModeNavigate";
-import { MYSELF_ID } from "@/faker/user";
-import type { IConversationItemBase } from "@/stateV2/conversation";
-import { getModeValueSnapshot } from "@/stateV2/mode";
-import { type IStateProfile, profileAtom } from "@/stateV2/profile";
-import { css } from "@emotion/react";
-import { useDebounceFn } from "ahooks";
-import { useAtomValue } from "jotai";
-import type { CSSProperties, MouseEventHandler, PropsWithChildren, ReactNode } from "react";
+/* WeChat Online CommonBlock, adapted for the workbench's scripted sender and avatar picker. */
+import { type CSSProperties, type PropsWithChildren, type ReactNode } from "react";
 import { twJoin, twMerge } from "tailwind-merge";
-import { useConversationAPI } from "../../context";
+import { useScriptedSender } from "../adapter/ScriptedConversation.jsx";
 
-interface Props<P = AnyObject> {
-	upperText: IConversationItemBase["upperText"];
-	senderId: IStateProfile["id"];
+type Props = PropsWithChildren<{
+	upperText?: string;
+	senderId: string;
 	innerBlockClassName?: string;
 	blockClassName?: string;
 	blockStyle?: CSSProperties;
 	extraElement?: ReactNode;
 	hideAvatar?: boolean;
 	hideSenderName?: boolean;
-	innerBlockProps?: P;
-	onClick?: MouseEventHandler<HTMLDivElement>;
-}
+}>;
 
-const CommonBlock = <P extends AnyObject>({
-	upperText,
-	senderId,
-	children,
-	innerBlockClassName,
-	blockClassName,
-	blockStyle,
-	extraElement,
-	hideAvatar,
-	hideSenderName,
-	innerBlockProps,
-	onClick,
-}: PropsWithChildren<Props<P>>) => {
-	const profile = useAtomValue(profileAtom(senderId));
-	const { avatarInfo = "", nickname = "", remark } = profile ?? {};
-	const navigate = useModeNavigate({ silence: true });
-	const { sendTickleText, isGroupChat } = useConversationAPI();
-
-	const handleClick: MouseEventHandler<HTMLImageElement> = (ev) => {
-		const { detail: count } = ev;
-		if (count === 2) {
-			handleDoubliClick();
-		} else if (count === 1) {
-			navigate(`/friend/${senderId}`);
-		}
-	};
-
-	const handleDoubliClick = () => {
-		if (getModeValueSnapshot() === "edit") return;
-		sendTickleText(senderId);
-	};
-
-	const { run: debouncedHandleClick } = useDebounceFn(handleClick, { wait: 200 });
-
+const CommonBlock = ({ upperText, senderId, children, innerBlockClassName, blockClassName, blockStyle,
+	extraElement, hideAvatar, hideSenderName }: Props) => {
+	const { own, kind, displayName, speaker } = useScriptedSender();
+	const avatarLabel = `更换 ${displayName} 的头像`;
+	const isText = kind === "text";
 	return (
 		<>
 			{upperText && <div className="m-auto text-black/50 text-xs">{upperText}</div>}
-			<div className="flex flex-col group-[.mine]:items-end group-[.friend]:items-start">
+			<div className="conversation-block flex flex-col group-[.mine]:items-end group-[.friend]:items-start">
 				<div
 					className={twMerge(
-						"relative flex max-w-[85%] items-start space-x-3 group-[.mine]:ml-auto group-[.mine]:flex-row-reverse group-[.mine]:space-x-reverse",
-						blockClassName,
+						"chat-row relative flex max-w-[85%] items-start group-[.mine]:ml-auto group-[.mine]:flex-row-reverse",
+						own && "is-own", blockClassName,
 					)}
 					style={blockStyle}
-					onClick={onClick}
+					data-chat-renderer="wechat-online"
+					data-wechat-online-row="common-block"
 				>
-					<h.img
-						src={avatarInfo}
-						className={twJoin(
-							"h-10 w-10 min-w-10 cursor-pointer rounded object-cover object-center",
-							hideAvatar && "invisible",
-						)}
-						onClick={debouncedHandleClick}
-					/>
-					<div className="min-w-0">
-						{isGroupChat && senderId !== MYSELF_ID && !hideSenderName && (
-							<div className="mb-1 text-gray-400 text-xs">{remark ?? nickname}</div>
-						)}
-						<canBeDetected.div
-							css={css`
-            &::before {
-              clip-path: polygon(0% 50%, 50% 100%, 0% 100%);
-            }
-          `}
-							className={twMerge(
-								"group-[.friend]:before:-left-[1px] group-[.mine]:before:-right-[1px] group-[.mine]:before:-rotate-[135deg] relative max-w-full break-words rounded p-[10px] before:absolute before:top-[6px] before:h-7 before:w-7 before:rounded-sm group-[.friend]:before:rotate-45",
-								innerBlockClassName,
-							)}
-							{...(innerBlockProps as P)}
-						>
+					<button type="button" className={twJoin("chat-avatar cursor-pointer rounded", hideAvatar && "invisible")}
+						data-character={senderId} title={avatarLabel} aria-label={avatarLabel}>{Array.from(displayName)[0]}</button>
+					<div className="chat-message min-w-0">
+						{!own && !hideSenderName && <div className="chat-sender mb-1 text-gray-400 text-xs">{speaker}</div>}
+						<div className={twMerge(
+							"conversation-content relative max-w-full break-words rounded", innerBlockClassName,
+							isText && "chat-bubble",
+						)} data-wechat-online-component={isText ? "text" : undefined}>
 							{children}
-						</canBeDetected.div>
+						</div>
 					</div>
 					{extraElement}
 				</div>
