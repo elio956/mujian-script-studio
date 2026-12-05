@@ -38,6 +38,23 @@
   max-inline-size: 100%;
 }
 
+.phone-screen button.conversation-media {
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.phone-screen button.conversation-media:focus-visible,
+.phone-screen button.conversation-media[data-media-tap] {
+  outline: 2px solid var(--phone-highlight);
+  outline-offset: 1px;
+}
+
+.phone-screen button.conversation-media[data-media-tap] { transform: scale(.98); }
+
 .phone-screen .upstream-video-play {
   position: absolute;
   inset: 50% auto auto 50%;
@@ -54,7 +71,6 @@
 }
 
 .phone-screen .upstream-video-play svg { inline-size: 74%; block-size: 74%; }
-.phone-screen .conversation-media:has(video[data-playing]) .upstream-video-play { display: none; }
 
 .phone-screen .conversation-voice-message .chat-message {
   inline-size: clamp(44px, var(--voice-length), 150px);

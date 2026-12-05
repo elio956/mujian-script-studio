@@ -8,7 +8,7 @@
 
   const groups = [
     { key: "talk", label: "对白与通知", types: ["message", "system", "time", "timestamp"] },
-    { key: "visual", label: "画面素材", types: ["image", "sticker", "video"] },
+    { key: "visual", label: "画面素材", types: ["image", "sticker", "video", "viewMedia"] },
     { key: "voice", label: "角色语音", types: ["voice"] },
     { key: "sfx", label: "提示音", types: ["sfx"] },
     { key: "ambience", label: "环境声", types: ["ambience"] },
@@ -103,6 +103,10 @@
     if (event.type === "system") return event.text;
     if (event.type === "sticker") return "表情 " + (event.caption || event.text);
     if (event.type === "image") return assets?.get(event.text)?.name || "图片";
+    if (event.type === "viewMedia") {
+      const action = event.target?.type === "video" ? "查看视频" : "查看图片";
+      return [action, event.speaker, event.text].filter(Boolean).join(" · ");
+    }
     return event.media?.name || "";
   }
 
@@ -110,18 +114,24 @@
     const clips = [];
     const nextLoop = new Map();
     let nextVisual = duration;
+    let nextViewer = duration;
     for (let index = model.events.length - 1; index >= 0; index--) {
       const event = model.events[index];
       const lane = groupByType.get(event.type);
       if (!lane || !Number.isFinite(event.at)) continue;
-      const start = event.typingStart ?? event.at;
+      const opensViewer = event.type === "viewMedia";
+      const start = opensViewer ? event.at : (event.typingStart ?? event.at);
       let end;
-      if (loopTypes.has(event.type)) {
+      if (opensViewer) {
+        end = start + event.duration;
+        nextViewer = start;
+      } else if (loopTypes.has(event.type)) {
         end = nextLoop.get(event.type) ?? duration;
         nextLoop.set(event.type, event.at);
         if (!event.media) continue;
       } else if (event.media) {
-        end = event.at + event.media.duration;
+        const mediaDuration = event.media.duration;
+        end = event.at + (lane === "visual" ? (event.duration ?? mediaDuration) : mediaDuration);
       } else if (event.type === "time") {
         end = event.at + 0.18;
       } else if (event.type === "timestamp") {
@@ -129,12 +139,14 @@
       } else {
         end = nextVisual;
       }
-      if (event.type === "message" || event.type === "system" || event.type === "timestamp" || lane === "visual" || lane === "voice") {
+      if (lane === "visual" && !opensViewer) end = Math.min(end, nextViewer);
+      if (!opensViewer && (lane === "visual" || lane === "voice" || ["message", "system", "timestamp"].includes(event.type))) {
         nextVisual = start;
       }
       const label = clipLabel(event, model.assets);
       if (!label) continue;
-      const seekTo = event.typingStart === undefined ? start : Math.ceil(start * 100) / 100;
+      const seekStart = opensViewer && end - event.openAt >= 0.01 - 1e-8 ? event.openAt : start;
+      const seekTo = opensViewer || event.typingStart !== undefined ? Math.ceil(seekStart * 100 - 1e-8) / 100 : seekStart;
       clips.push({ lane, label, at: start, seekTo, end: Math.min(duration, Math.max(start + 0.06, end)) });
     }
     return clips.reverse();

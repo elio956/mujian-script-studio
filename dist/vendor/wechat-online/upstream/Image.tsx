@@ -12,12 +12,17 @@ type Props = {
 	isVideo?: boolean;
 	name: string;
 	imageClassName: string;
+	clickable?: boolean;
 };
 
-const Image = ({ imageInfo, upperText, senderId, role, isVideo, name, imageClassName }: Props) => (
+const Image = ({ imageInfo, upperText, senderId, role, isVideo, name, imageClassName, clickable }: Props) => {
+	const Media = clickable ? "button" : "div";
+	const kind = isVideo ? "video" : "image";
+	return (
 	<CommonBlock upperText={upperText} senderId={senderId}
 		innerBlockClassName={twJoin("p-0 flex", role === "mine" ? "justify-end" : "justify-start")}>
-		<div className={twJoin("conversation-media", isVideo && "relative")} data-wechat-online-component={isVideo ? "video" : "image"}>
+		<Media type={clickable ? "button" : undefined} className="conversation-media" data-wechat-online-component={kind}
+			data-chat-attachment={clickable ? kind : undefined} aria-label={clickable ? `查看${isVideo ? "视频" : "图片"} ${name}` : undefined}>
 			{isVideo ? (
 				<>
 					<video playsInline muted preload="metadata" className={imageClassName} src={imageInfo} aria-label={name} />
@@ -27,8 +32,9 @@ const Image = ({ imageInfo, upperText, senderId, role, isVideo, name, imageClass
 				<img src={imageInfo} className={twJoin("rounded object-contain object-center", imageClassName)}
 					alt={name} decoding="async" draggable={false} />
 			)}
-		</div>
+		</Media>
 	</CommonBlock>
-);
+	);
+};
 
 export default memo(Image);

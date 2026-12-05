@@ -29,7 +29,7 @@ function renderMessage(info) {
     case "image":
     case "video":
       content = <Image senderId={senderId} role={role} imageInfo={info.src} name={name}
-        isVideo={kind === "video"} imageClassName={info.imageClass} />;
+        isVideo={kind === "video"} imageClassName={info.imageClass} clickable={info.clickable} />;
       break;
   }
   return render(<ScriptedMessage info={info}>{content}</ScriptedMessage>).firstElementChild;

@@ -5,6 +5,11 @@
   const MAX_SCRIPT = 100000;
   const MAX_LINES = 2500;
   const SCRIPT_COMMAND = /^(?:\[([^\]]+)\]|【([^】]+)】)\s*[:：]?\s*(.*)$/;
+  const ACTION_LINE = /^(?:(?:我|本人|me)\s*[:：]\s*)?<action:/i;
+  const MEDIA_CLICK = /^(?:(?:我|本人|me)\s*[:：]\s*)?<action:click>\s*([^:：]{1,48})[:：]\s*(.+)$/i;
+  const MEDIA_PRESS_TIME = 0.22;
+  const CHAT_ASSET_HOLD = 1.85;
+  const PHOTO_VIEW_HOLD = 2;
   const MAX_IMAGE_BYTES = 950000;
   const MAX_IMAGE_TOTAL = 3000000;
   const MAX_IMAGES = 24;
@@ -128,7 +133,16 @@
   let database;
   const userMedia = new Map();
   const playingAudio = new Map();
-  const inlineVideos = new Map();
+  const attachmentButtons = new Map();
+  const attachmentForButton = new WeakMap();
+  const mediaViewer = window.MujianMediaViewer.create(phoneScreen, {
+    onClose({ key, mode }) {
+      if (mode === "scripted") dismissedView = key;
+    },
+  });
+  let activeView;
+  let dismissedView;
+  let pressedAttachment;
   let audition;
   let timeline;
   let editingGroupDraft;
@@ -425,8 +439,67 @@
     return { stages, end: point, sheet, lastEmoji };
   }
 
+  function scheduleScript(steps, clickedVideos) {
+    let next = 0.35;
+    let playThrough = 0;
+    for (const event of steps) {
+      if (event.type === "pause") {
+        next += event.duration;
+        continue;
+      }
+
+      const { type, text, speaker, media } = event;
+      event.at = next;
+      if (type === "viewMedia") {
+        event.openAt = next + MEDIA_PRESS_TIME;
+        const hold = event.hold ?? (event.target.type === "video" ? event.target.media.duration : PHOTO_VIEW_HOLD);
+        event.duration = MEDIA_PRESS_TIME + hold;
+        next += event.duration;
+        continue;
+      }
+
+      if (event.emojiParts && isOwn(speaker)) {
+        event.typingStart = next;
+        event.emojiComposition = prepareEmojiComposition(event.emojiParts, next);
+        event.at = event.emojiComposition.end;
+        next = event.at;
+      } else if (type === "message" && isOwn(speaker)) {
+        event.typingStart = next;
+        event.typing = prepareTyping(text, next);
+        event.at = event.typing.sendAt + SEND_PRESS_TIME;
+        next = event.at;
+      }
+
+      if (type === "video" && clickedVideos.has(event)) {
+        event.duration = CHAT_ASSET_HOLD;
+        next += event.duration;
+        continue;
+      }
+      if (media) {
+        const length = MEDIA_GROUPS[type].loop ? Math.min(media.duration, 2.5) : media.duration;
+        playThrough = Math.max(playThrough, next + length);
+        if (type === "video" || type === "voice") next += media.duration + 0.2;
+        continue;
+      }
+      if (type === "time" || MEDIA_GROUPS[type]?.loop) continue;
+      const readLength = event.emojiParts?.reduce((sum, part) => sum + (part.emoji ? 1 : [...part.text].length), 0) ?? [...text].length;
+      event.duration = type === "message" ? Math.min(5.8, 1.2 + readLength * 0.083)
+        : type === "system" ? Math.min(4.6, 1.1 + [...text].length * 0.07) : CHAT_ASSET_HOLD;
+      next += event.duration;
+    }
+    return Math.round((Math.max(next, playThrough) + 0.15) * 100) / 100;
+  }
+
+  function attachmentKey(speaker, type, id) {
+    return JSON.stringify([characterName(speaker), type, id]);
+  }
+
   function parse(script) {
     const events = [];
+    const steps = [];
+    const views = [];
+    const attachments = new Map();
+    const clickedVideos = new Set();
     const audioEvents = [];
     const errors = [];
     const members = new Set();
@@ -442,12 +515,11 @@
     let group = "未命名群聊";
     let manualMemberCount = null;
     let sceneTime = "02:11";
-    let next = 0.35;
-    let playThrough = 0;
     let actor = "我";
+    let pendingView;
 
     function add(type, text, speaker = "我", mediaAsset = null, appearance = "", expression) {
-      const event = { type, text, speaker, at: next, media: mediaAsset };
+      const event = { type, text, speaker, media: mediaAsset };
       const isMessage = type === "message";
       const parts = expression ? [{ text: emojiComposer.symbol(expression), emoji: expression }]
         : isMessage ? emojiComposer.split(text, emojiLookup) : [];
@@ -456,42 +528,47 @@
         event.caption = parts.map(part => part.emoji?.src ? `[${part.emoji.name}]` : part.text).join("");
         for (const { emoji } of parts) if (emoji && !emojiLookup.has(emoji.id)) extraEmoji.set(emoji.id, emoji);
       }
-      if (event.emojiParts && isOwn(speaker)) {
-        event.typingStart = next;
-        event.emojiComposition = prepareEmojiComposition(parts, next);
-        event.at = event.emojiComposition.end;
-        next = event.at;
-      } else if (isMessage && isOwn(speaker)) {
-        event.typingStart = next;
-        event.typing = prepareTyping(text, next);
-        event.at = event.typing.sendAt + SEND_PRESS_TIME;
-        next = event.at;
-      }
       if (appearance) event.appearance = appearance;
       events.push(event);
+      steps.push(event);
+      if (type === "video" || type === "image" && !appearance) attachments.set(attachmentKey(speaker, type, text), event);
       if (Object.hasOwn(MEDIA_GROUPS, type) && type !== "video") audioEvents.push(event);
       if (type === "message" || type === "sticker" || type === "image" || type === "video" || type === "voice") {
         members.add(characterName(speaker));
       }
-      if (mediaAsset) {
-        const length = MEDIA_GROUPS[type].loop ? Math.min(mediaAsset.duration, 2.5) : mediaAsset.duration;
-        playThrough = Math.max(playThrough, next + length);
-        if (type === "video" || type === "voice") next += mediaAsset.duration + 0.2;
-        return;
-      }
-      if (type === "time" || MEDIA_GROUPS[type]?.loop) return;
-      const readLength = event.emojiParts?.reduce((sum, part) => sum + (part.emoji ? 1 : [...part.text].length), 0) ?? [...text].length;
-      event.duration = isMessage ? Math.min(5.8, 1.2 + readLength * 0.083)
-        : type === "system" ? Math.min(4.6, 1.1 + [...text].length * 0.07) : 1.85;
-      next += event.duration;
+      return event;
     }
 
     for (const [index, raw] of lines.slice(0, MAX_LINES).entries()) {
       const line = raw.trim();
       if (!line) continue;
       const command = line.match(SCRIPT_COMMAND);
+      const verb = command && (command[1] || command[2]).trim();
+      if (verb !== "停顿") pendingView = undefined;
+      if (ACTION_LINE.test(line)) {
+        const action = line.match(MEDIA_CLICK);
+        const attachment = action?.[2].match(SCRIPT_COMMAND);
+        const kind = attachment && (attachment[1] || attachment[2]).trim();
+        const type = kind === "图片" ? "image" : kind === "视频" ? "video" : undefined;
+        const id = attachment?.[3].trim();
+        const sender = action?.[1].trim();
+        if (!sender || !type || !id) {
+          errors.push(`第 ${index + 1} 行的查看动作请写成 <action:click>发送人：[图片] 素材ID，也可使用 [视频]。`);
+          continue;
+        }
+        const target = attachments.get(attachmentKey(sender, type, id));
+        if (!target) {
+          errors.push(`第 ${index + 1} 行找不到 ${sender} 之前发送的${kind}「${id}」。`);
+          continue;
+        }
+        const media = target.media ?? assets.get(id);
+        pendingView = add("viewMedia", media.name, target.speaker);
+        pendingView.target = target;
+        views.push(pendingView);
+        if (type === "video") clickedVideos.add(target);
+        continue;
+      }
       if (command) {
-        const verb = (command[1] || command[2]).trim();
         const value = command[3].trim();
         if (verb === "群名") {
           group = value || group;
@@ -510,8 +587,9 @@
           }
         } else if (verb === "停顿") {
           const hold = value.match(/^(\d+(?:\.\d+)?)\s*秒?$/);
-          if (hold && +hold[1] <= 60) next += +hold[1];
-          else errors.push(`第 ${index + 1} 行的停顿请填写 0 到 60 秒。`);
+          if (!hold || +hold[1] > 60) errors.push(`第 ${index + 1} 行的停顿请填写 0 到 60 秒。`);
+          else if (pendingView) pendingView.hold = (pendingView.hold ?? 0) + Number(hold[1]);
+          else steps.push({ type: "pause", duration: Number(hold[1]) });
         } else if (verb === "时间分隔") {
           if (value) add("timestamp", value);
         } else if (verb === "系统" || verb === "通知") {
@@ -559,9 +637,10 @@
       }
     }
     if (lines.length > MAX_LINES) errors.push(`预览会显示前 ${MAX_LINES} 行。`);
-    return { group, sceneTime, events, audioEvents, assets, emojiList, emojiLookup, extraEmoji: [...extraEmoji.values()], errors,
+    const duration = scheduleScript(steps, clickedVideos);
+    return { group, sceneTime, events, audioEvents, views, assets, emojiList, emojiLookup, extraEmoji: [...extraEmoji.values()], errors,
       characters: [...members], members: manualMemberCount ?? members.size, manualMemberCount, lines: lines.length,
-      duration: events.length ? Math.round((Math.max(next, playThrough) + 0.15) * 100) / 100 : 0 };
+      duration: events.length ? duration : 0 };
   }
 
   function defaultAvatarId(name) {
@@ -609,23 +688,62 @@
     if (event.type === "image" && event.appearance !== "expression") {
       const asset = assets.get(event.text);
       const imageClass = event.appearance === "sticker" ? "chat-pack-image" : "chat-image";
-      Object.assign(info, { kind: "image", name: asset.name, src: asset.src || asset.data, imageClass });
+      Object.assign(info, { kind: "image", name: asset.name, src: asset.src || asset.data, imageClass, clickable: !event.appearance });
     } else if (event.type === "voice") {
       Object.assign(info, { kind: "voice", name: event.media.name, duration: Math.ceil(event.media.duration) });
     } else if (event.type === "video") {
-      Object.assign(info, { kind: "video", name: event.media.name, src: event.media.src, imageClass: "chat-video" });
+      Object.assign(info, { kind: "video", name: event.media.name, src: event.media.src, imageClass: "chat-video", clickable: true });
     } else {
       const children = event.emojiParts ?? [{ text: event.text }];
       Object.assign(info, { kind: "text", textContent: [{ type: "paragraph", children }] });
     }
     const row = chatRenderer.renderMessage(info);
     drawAvatar(row.querySelector(".chat-avatar"), displayName);
-    if (info.kind === "video") {
-      const video = row.querySelector("video");
-      video.muted = true;
-      inlineVideos.set(event, video);
+    const attachment = row.querySelector("[data-chat-attachment]");
+    if (attachment) {
+      attachmentButtons.set(event, attachment);
+      attachmentForButton.set(attachment, event);
     }
     return row;
+  }
+
+  function attachmentPreview(event, key = event) {
+    const asset = event.media ?? timeline.assets.get(event.text);
+    return { key, kind: event.type, src: asset.src || asset.data, label: asset.name, volume: MEDIA_GROUPS.video.gain };
+  }
+
+  function setPressedAttachment(button) {
+    if (button === pressedAttachment) return;
+    if (pressedAttachment) delete pressedAttachment.dataset.mediaTap;
+    pressedAttachment = button;
+    if (button) button.dataset.mediaTap = "true";
+  }
+
+  function syncMediaViewer(seek = false, follow = true) {
+    if (!timeline || mediaViewer.isManual) return;
+    const view = timeline.views.find(event => time >= event.at && time < event.at + event.duration);
+    const button = view && attachmentButtons.get(view.target);
+    if (view !== activeView) {
+      if (button) {
+        const area = messages.getBoundingClientRect();
+        const bounds = button.getBoundingClientRect();
+        if (bounds.top < area.top || bounds.bottom > area.bottom) {
+          messages.scrollTop += bounds.top - area.top - (messages.clientHeight - bounds.height) / 2;
+        }
+      } else if (activeView && follow) {
+        messages.scrollTop = messages.scrollHeight;
+      }
+      activeView = view;
+      dismissedView = undefined;
+    }
+
+    const pressing = view && time < view.openAt;
+    setPressedAttachment(pressing ? button : undefined);
+    if (!view || pressing || view === dismissedView) {
+      mediaViewer.render(null);
+      return;
+    }
+    mediaViewer.render({ ...attachmentPreview(view.target, view), elapsed: time - view.openAt, playing: running, seek });
   }
 
   function typingStepIndex(steps, elapsed) {
@@ -735,7 +853,12 @@
     renderedTyping = state;
   }
 
-  function draw(follow = true) {
+  function draw(follow = true, mediaSeek = false) {
+    drawChat(follow);
+    syncMediaViewer(mediaSeek, follow);
+  }
+
+  function drawChat(follow) {
     const limit = timeline.events.findIndex((event) => event.at > time);
     const count = limit < 0 ? timeline.events.length : limit;
     progress.value = String(time);
@@ -766,15 +889,12 @@
     groupMeta.setAttribute("aria-label", `修改群人数，当前 ${timeline.members} 人`);
     groupRoom.dataset.memberLabel = memberLabel;
     const appendOnly = renderedTimeline === timeline && renderedCount >= 0 && renderedCount <= count;
-    if (!appendOnly) {
-      for (const video of inlineVideos.values()) video.pause();
-      inlineVideos.clear();
-    }
+    if (!appendOnly) attachmentButtons.clear();
     const fragment = document.createDocumentFragment();
     let storyTime = timeline.sceneTime;
     for (const [index, event] of timeline.events.slice(0, count).entries()) {
       if (event.type === "time") storyTime = event.text;
-      else if (index >= (appendOnly ? renderedCount : 0) && (!Object.hasOwn(MEDIA_GROUPS, event.type) ||
+      else if (event.type !== "viewMedia" && index >= (appendOnly ? renderedCount : 0) && (!Object.hasOwn(MEDIA_GROUPS, event.type) ||
           event.type === "voice" || event.type === "video")) fragment.append(drawEvent(event, timeline.assets));
     }
     if (!fragment.childNodes.length && !timeline.events.length) {
@@ -850,33 +970,9 @@
     }
   }
 
-  function syncVideo(seek = false) {
-    for (const [event, video] of inlineVideos) {
-      const offset = time - event.at;
-      const active = offset >= 0 && offset < event.media.duration;
-      if (!active) {
-        if (video.dataset.playing) video.pause();
-        delete video.dataset.playing;
-        continue;
-      }
-      if (!video.dataset.playing || seek) seekMedia(video, offset, event.media.duration);
-      if (!video.dataset.playing && !video.ended) {
-        video.dataset.playing = "1";
-        video.muted = false;
-        video.volume = MEDIA_GROUPS.video.gain;
-        video.play().catch(() => {
-          if (!running || !video.dataset.playing || !video.isConnected) return;
-          video.muted = true;
-          video.play().catch(() => {});
-        });
-      }
-    }
-  }
-
   function syncPlayback(seek = false) {
     if (!running) return;
     syncSound(seek);
-    syncVideo(seek);
   }
 
   function setPlaying(state) {
@@ -895,10 +991,7 @@
       window.cancelAnimationFrame(animation);
       for (const track of playingAudio.values()) removeAudio(track.element);
       playingAudio.clear();
-      for (const video of inlineVideos.values()) {
-        video.pause();
-        delete video.dataset.playing;
-      }
+      syncMediaViewer(true, false);
     }
   }
 
@@ -918,17 +1011,21 @@
     }
     if (!timeline.duration) return;
     manualEmoji = undefined;
+    if (mediaViewer.isManual) mediaViewer.close();
     stopAudition();
     if (time >= timeline.duration - 0.03) time = 0;
     playbackStart = performance.now() - time * 1000;
     setPlaying(true);
-    draw();
+    draw(true, true);
     syncPlayback(true);
     animation = window.requestAnimationFrame(tick);
   }
 
   function applyScript(fullPreview = true, follow = true, previewTime = 0) {
     setPlaying(false);
+    mediaViewer.close();
+    activeView = undefined;
+    dismissedView = undefined;
     manualEmoji = undefined;
     timeline = parse(editor.value);
     emojiComposer.catalogTiles(timeline.emojiList, timeline.extraEmoji);
@@ -1631,6 +1728,13 @@
   });
   groupCountInput.addEventListener("blur", () => finishCountEdit(true));
   messages.addEventListener("click", (event) => {
+    const attachment = attachmentForButton.get(event.target.closest("[data-chat-attachment]"));
+    if (attachment) {
+      setPlaying(false);
+      stopAudition();
+      mediaViewer.open(attachmentPreview(attachment));
+      return;
+    }
     const button = event.target.closest(".chat-avatar[data-character]");
     if (!button) return;
     setPlaying(false);
@@ -1659,6 +1763,8 @@
   playButton.addEventListener("click", toggle);
   restartButton.addEventListener("click", () => {
     setPlaying(false);
+    mediaViewer.close();
+    dismissedView = undefined;
     manualEmoji = undefined;
     time = 0;
     draw();
@@ -1675,9 +1781,11 @@
   });
   progress.addEventListener("input", () => {
     manualEmoji = undefined;
+    if (mediaViewer.isManual) mediaViewer.close();
+    dismissedView = undefined;
     time = +progress.value;
     if (running) playbackStart = performance.now() - time * 1000;
-    draw();
+    draw(true, true);
     syncPlayback(true);
   });
   function dismissManualEmoji() {

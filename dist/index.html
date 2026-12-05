@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="./phone-chat-controls.css">
   <link rel="stylesheet" href="./vendor/wechat-online/preview.css">
   <link rel="stylesheet" href="./emoji-panel.css">
+  <link rel="stylesheet" href="./media-viewer.css">
   <link rel="stylesheet" href="./timeline.css">
   <link rel="stylesheet" href="./sender-picker.css">
   <link rel="stylesheet" href="./sticker-crop.css">
@@ -28,6 +29,7 @@
   <script defer src="./vendor/wechat-online/components.js"></script>
   <script defer src="./vendor/wechat-online/emoji/manifest.js"></script>
   <script defer src="./emoji-composer.js"></script>
+  <script defer src="./media-viewer.js"></script>
   <script defer src="./app.js"></script>
   <script defer src="./sender-picker.js"></script>
 </head>
@@ -176,7 +178,8 @@
               <p>点击手机群名右侧的人数，或在剧本中写 <code>[人数] 12</code>，即可指定群里的总人数。清空人数并回车，或写 <code>[人数] 自动</code>，会恢复按发言角色统计。</p>
               <p><code>[时间分隔] 昨天 22:13</code> 在聊天中插入一行时间。</p>
               <p><code>[系统] 监控离线</code> 插入提示，<code>[停顿] 2</code> 留出两秒。</p>
-              <p>点击素材库卡片插入剧本。预览播放时会按顺序出现画面并播放声音。</p>
+              <p>点击素材库卡片插入剧本，也可以直接点击手机中的图片或视频打开预览。</p>
+              <p><code>&lt;action:click&gt;何川：[图片] stock-platform-still</code> 点开何川此前发送的这张图。视频同样可以用 <code>[视频]</code> 点开。下一行用 <code>[停顿] 2.50</code> 决定查看时长，结束后回到群聊。</p>
               <p><code>[音乐] 停止</code> 或 <code>[环境声] 停止</code> 结束循环铺底。</p>
               <p>从「素材库 → 表情」插入小表情。<code>[表情] 微笑 [表情] 流泪</code> 会发在同一条消息里，正文中可写 <code>我：收到[表情:微笑]</code>。</p>
             </div>
