@@ -181,3 +181,9 @@
   object-fit: contain;
   vertical-align: -.23em;
 }
+
+.phone-screen .chat-bubble .chat-inline-emoji {
+  --bubble-emoji-size: min(1.24em, calc(.55 * var(--chat-avatar-size)));
+  inline-size: var(--bubble-emoji-size);
+  block-size: var(--bubble-emoji-size);
+}
