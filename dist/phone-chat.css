@@ -99,34 +99,53 @@
 }
 .phone-screen .front-camera { width: 17%; max-width: 62px; left: 50%; transform: translateX(-50%); }
 .phone-screen .phone-chat-head {
-  grid-template-columns: 16px minmax(0, 1fr) 20px;
+  grid-template-columns: 20px minmax(0, 1fr) 20px;
   gap: clamp(7px, 3cqi, 14px);
   padding-inline: clamp(10px, 4cqi, 17px);
   color: var(--phone-ink);
-  text-align: left;
 }
-.phone-screen .phone-chat-head strong {
+.phone-screen .phone-room {
+  display: flex;
+  justify-content: center;
+  align-items: baseline;
+  column-gap: clamp(3px, 1.25cqi, 6px);
+  min-inline-size: 0;
+}
+.phone-screen .phone-room strong {
+  min-inline-size: 0;
   font-size: clamp(.85rem, 4.6cqi, 1.12rem);
   font-weight: 680;
   letter-spacing: .015em;
 }
-.phone-screen .phone-chat-head #chat-group-meta {
+.phone-screen .phone-room::before,
+.phone-screen .phone-room #chat-group-meta {
+  flex: none;
+  margin: 0;
   color: var(--phone-muted);
   font-size: clamp(.59rem, 2.9cqi, .77rem);
   font-weight: 550;
+  line-height: 1.15;
+  white-space: nowrap;
 }
-.phone-screen .phone-chat-head #chat-group-meta:not(:empty)::before {
-  display: inline-block;
-  width: 4px;
-  height: 4px;
-  margin-inline-end: 5px;
-  border-radius: 1px;
-  vertical-align: 2px;
-  background: var(--phone-highlight);
-  content: '';
+.phone-screen .phone-room[data-member-label]:not([data-member-label=''])::before {
+  /* Match the count on the left so the group name stays at the center. */
+  content: attr(data-member-label);
+  visibility: hidden;
 }
 .phone-screen .chat-back { border-color: var(--phone-icon); }
 .phone-screen .chat-more { color: var(--phone-icon); text-align: end; }
+
+@container (max-width: 240px) {
+  .phone-screen .phone-chat-head {
+    grid-template-columns: 13px minmax(0, 1fr) 13px;
+    column-gap: 2px;
+    padding-inline: 3px;
+  }
+  .phone-screen .phone-room { column-gap: 2px; }
+  .phone-screen .phone-room[data-member-label]::before { display: none; }
+  .phone-screen .phone-room strong { font-size: clamp(.75rem, 6cqi, .85rem); }
+  .phone-screen .chat-more { font-size: .83rem; letter-spacing: 0; }
+}
 
 .phone-screen .chat-messages {
   --wallpaper-tint: var(--chat-paper);

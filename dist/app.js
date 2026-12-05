@@ -68,6 +68,7 @@
   const phoneThemeToggle = get("phone-theme-toggle");
   const groupName = get("chat-group-name");
   const groupMeta = get("chat-group-meta");
+  const groupRoom = groupName.parentElement;
   const phoneTime = get("phone-time");
   const lineNumbers = get("line-numbers");
   const lineCount = get("line-count");
@@ -503,8 +504,10 @@
 
     const previous = messages.scrollTop;
     const pinned = messages.scrollHeight - messages.clientHeight - previous < 30;
+    const memberLabel = timeline.members ? `（${timeline.members}人）` : "";
     groupName.textContent = timeline.group;
-    groupMeta.textContent = timeline.members ? `${timeline.members} 人` : "群聊";
+    groupMeta.textContent = memberLabel;
+    groupRoom.dataset.memberLabel = memberLabel;
     const appendOnly = renderedTimeline === timeline && renderedCount >= 0 && renderedCount <= count;
     if (!appendOnly) {
       for (const video of inlineVideos.values()) video.pause();
