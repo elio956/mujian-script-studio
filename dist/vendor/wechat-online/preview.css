@@ -28,7 +28,9 @@
 }
 
 .phone-screen .chat-row[data-chat-renderer="wechat-online"] .chat-message {
-  max-inline-size: calc(100% - var(--chat-avatar-size) - var(--message-gap));
+  /* The row flex layout already gives the avatar and gap their space. */
+  min-inline-size: 0;
+  max-inline-size: none;
 }
 
 .phone-screen .conversation-media {
