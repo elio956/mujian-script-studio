@@ -1,0 +1,19 @@
+WeChat Online conversation emoji
+
+Upstream project and pinned source
+https://github.com/caterpi11ar/wechat-online
+Commit d20abce202c4fa03823b11cd47f963e87a5921f6
+
+Image source
+packages/web/src/assets/emoji-sprite.png
+Git blob d642d9272594a61488ecbc4c76e44bb3e9ea313c
+SHA-256 070fd98a1642505ab310c570f1b9b4e3510eb5e215ce022f2bb62669ac47bb88
+The upstream project tracks this sprite and uses it in its conversation emoji panel.
+The workbench loads the 109 transparent tiles locally in upstream row/column order.
+Tile coordinates come from packages/web/src/wechatComponents/SlateText/utils.tsx.
+Convert the original offsets to sprite pixels by multiplying by 89/24, taking
+the nearest whole pixel, and adding eight pixels of border around the 89 px tile.
+The labels in manifest.js are descriptive labels added by the workbench.
+
+The upstream repository declares GPL-3.0 (see ../LICENSE). The upstream tree
+does not include a separate license or rights statement for the sprite artwork.

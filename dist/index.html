@@ -11,7 +11,9 @@
   <link rel="stylesheet" href="./theme.css">
   <link rel="stylesheet" href="./workspace.css">
   <link rel="stylesheet" href="./phone-chat.css">
+  <link rel="stylesheet" href="./phone-chat-controls.css">
   <link rel="stylesheet" href="./vendor/wechat-online/preview.css">
+  <link rel="stylesheet" href="./emoji-panel.css">
   <link rel="stylesheet" href="./timeline.css">
   <link rel="stylesheet" href="./sender-picker.css">
   <link rel="stylesheet" href="./sticker-crop.css">
@@ -25,6 +27,8 @@
   <script defer src="./typing-keys.js"></script>
   <script defer src="./vendor/wechat-online/components.js"></script>
   <script defer src="./vendor/wechat-online/preview.js"></script>
+  <script defer src="./vendor/wechat-online/emoji/manifest.js"></script>
+  <script defer src="./emoji-composer.js"></script>
   <script defer src="./app.js"></script>
   <script defer src="./sender-picker.js"></script>
 </head>
@@ -128,15 +132,27 @@
                 <span class="chat-more" aria-hidden="true">···</span>
               </div>
               <div id="chat-messages" class="chat-messages" aria-label="剧内聊天记录" tabindex="0"></div>
-              <footer class="phone-composer" aria-hidden="true">
-                <span class="voice-icon">◖</span>
+              <footer class="phone-composer">
+                <span class="phone-composer-control phone-composer-voice" aria-hidden="true"></span>
                 <div class="phone-field">
-                  <p class="phone-field-placeholder">输入消息</p>
+                  <p class="phone-field-placeholder" aria-hidden="true"></p>
                   <div class="phone-field-value"><p id="phone-typing-text"></p></div>
                 </div>
-                <span>☺</span>
-                <span>+</span>
+                <button type="button" class="phone-composer-control phone-composer-toggle" id="phone-emoji-toggle" aria-label="打开表情面板" aria-controls="phone-emoji-panel" aria-expanded="false"></button>
+                <span class="phone-composer-control phone-composer-more" aria-hidden="true"></span>
               </footer>
+              <section id="phone-emoji-panel" class="phone-emoji-panel" aria-label="表情面板" hidden>
+                <div class="phone-emoji-sheet">
+                  <div class="phone-emoji-heading"><span>所有表情</span></div>
+                  <div class="phone-emoji-scroll">
+                    <div class="phone-emoji-grid" id="phone-emoji-grid"></div>
+                  </div>
+                  <div class="phone-emoji-actions">
+                    <button type="button" id="phone-emoji-delete" aria-label="删除最后一个表情">⌫</button>
+                    <button type="button" id="phone-emoji-send" disabled>发送</button>
+                  </div>
+                </div>
+              </section>
               <div id="phone-typing-keyboard" class="phone-typing-keyboard" aria-hidden="true" hidden>
                 <div class="phone-keyboard-sheet">
                   <div class="phone-keyboard-candidates"><span id="phone-typing-candidate"></span></div>
@@ -192,6 +208,7 @@
               <p><code>[系统] 监控离线</code> 插入提示，<code>[停顿] 2</code> 留出两秒。</p>
               <p>点击素材库卡片插入剧本。预览播放时会按顺序出现画面并播放声音。</p>
               <p><code>[音乐] 停止</code> 或 <code>[环境声] 停止</code> 结束循环铺底。</p>
+              <p>从「素材库 → 表情」插入小表情，也可输入 <code>[表情] 微笑</code> 或 <code>我：收到[表情:微笑]</code>。</p>
             </div>
           </details>
           <span id="line-count">1 行</span>

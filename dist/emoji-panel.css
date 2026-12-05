@@ -1,0 +1,129 @@
+.phone-screen .phone-emoji-panel {
+  --emoji-height: clamp(128px, 72cqi, 294px);
+  --emoji-paper: #e9ebec;
+  --emoji-press: #c8e4d8;
+  --emoji-send: #22815d;
+  flex: 0 0 calc(var(--emoji-panel-progress, 1) * var(--emoji-height));
+  min-block-size: 0;
+  overflow: hidden;
+  background: var(--emoji-paper);
+  color: var(--phone-ink);
+}
+
+.phone-screen[data-phone-theme="night"] .phone-emoji-panel {
+  --emoji-paper: #273031;
+  --emoji-press: #3b5c51;
+  --emoji-send: #247d5d;
+}
+
+.phone-screen .phone-emoji-sheet {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  block-size: var(--emoji-height);
+  border-top: 1px solid var(--phone-line);
+}
+
+.phone-screen .phone-emoji-heading {
+  padding: clamp(4px, 2.2cqi, 10px) clamp(6px, 3.7cqi, 16px);
+  background: var(--phone-chrome);
+  font-size: var(--chat-caption-size);
+  font-weight: 550;
+}
+
+.phone-screen .phone-emoji-scroll {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--phone-scroll) transparent;
+}
+
+.phone-screen .phone-emoji-grid {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: clamp(1px, 0.7cqi, 4px);
+  padding: 4px clamp(3px, 1.6cqi, 10px);
+}
+
+.phone-screen .phone-emoji-grid button {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  padding: 0;
+  aspect-ratio: 1.12;
+  border: 0;
+  border-radius: clamp(3px, 1.7cqi, 8px);
+  background: transparent;
+  color: var(--phone-ink);
+  font-size: clamp(10px, 5.6cqi, 23px);
+  line-height: 1;
+}
+
+.phone-screen .phone-emoji-grid button:is(:hover, [data-emoji-selected]) {
+  background: var(--emoji-press);
+}
+
+.phone-screen[data-emoji-phase="selecting"] .phone-emoji-grid [data-emoji-selected] {
+  outline: 1px solid var(--phone-highlight);
+  outline-offset: -1px;
+  transform: scale(.9);
+}
+
+.phone-screen .phone-emoji-image {
+  display: block;
+  inline-size: 65%;
+  aspect-ratio: 1;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.phone-screen .phone-emoji-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: clamp(3px, 1.5cqi, 7px);
+  padding: clamp(3px, 1.65cqi, 8px);
+}
+
+.phone-screen .phone-emoji-actions button {
+  min-inline-size: clamp(32px, 12cqi, 54px);
+  min-block-size: clamp(20px, 8cqi, 37px);
+  padding: 1px 4px;
+  border: 0;
+  border-radius: clamp(3px, 1.6cqi, 7px);
+  background: var(--phone-field);
+  color: var(--phone-ink);
+  font-family: inherit;
+  font-size: var(--chat-caption-size);
+}
+
+.phone-screen .phone-emoji-actions button:disabled { opacity: .55; }
+.phone-screen #phone-emoji-send:not(:disabled) { background: var(--emoji-send); color: #fff; }
+.phone-screen[data-emoji-phase="sending"] #phone-emoji-send { filter: brightness(.82); transform: scale(.94); }
+.phone-screen[data-emoji-phase="toggling"] #phone-emoji-toggle { background: var(--phone-chip); color: var(--phone-highlight); transform: scale(.88); }
+.phone-screen .phone-emoji-grid button:focus-visible,
+.phone-screen .phone-emoji-actions button:focus-visible { outline: 2px solid var(--phone-highlight); outline-offset: -2px; }
+
+.phone-screen[data-emoji-phase]:has(#phone-typing-text:not(:empty)) .phone-field-value {
+  display: block;
+  inline-size: 100%;
+  align-self: center;
+  max-block-size: 2.55em;
+  overflow: hidden;
+  text-align: start;
+}
+
+.phone-screen[data-emoji-phase]:has(#phone-typing-text:not(:empty)) .phone-field {
+  min-block-size: clamp(21px, 7.65cqi, 34px);
+  block-size: auto;
+  padding-block: 2px;
+  color: var(--phone-ink);
+  font-size: clamp(.66rem, 3.8cqi, 1rem);
+}
+
+.phone-screen[data-emoji-phase] #phone-typing-text::after { content: none; }
+.phone-screen .chat-inline-emoji {
+  display: inline-block;
+  inline-size: 1.24em;
+  block-size: 1.24em;
+  object-fit: contain;
+  vertical-align: -.23em;
+}

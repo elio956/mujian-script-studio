@@ -1,0 +1,9 @@
+WeChat Online generic chat control icons
+
+Source: https://github.com/caterpi11ar/wechat-online/tree/d20abce202c4fa03823b11cd47f963e87a5921f6/packages/web/src/assets
+Files: add2-outlined.svg, back-filled.svg, keyboard-outlined.svg, more-filled.svg,
+       sticker-outlined.svg, voice-outlined.svg.
+License: GPL-3.0. See ../LICENSE.
+
+Adapted 2026-12-05 to set the root SVG fill to black for use as CSS masks.
+The SVG dimensions and path data match upstream.

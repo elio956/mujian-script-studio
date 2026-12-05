@@ -1,0 +1,101 @@
+.phone-screen .phone-chat-head {
+  --chat-header-glyph-size: clamp(14px, 6.1cqi, 24px);
+  flex-basis: clamp(33px, 10.8cqi, 50px);
+  min-block-size: 0;
+  grid-template-columns: var(--chat-header-glyph-size) minmax(0, 1fr) var(--chat-header-glyph-size);
+  gap: clamp(4px, 1.5cqi, 9px);
+  padding-inline: clamp(6px, 3.1cqi, 14px);
+  border-color: var(--phone-line);
+  background: var(--phone-chrome);
+}
+
+.phone-screen .phone-room {
+  font-family: "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  font-size: clamp(.79rem, 4.1cqi, 1.1rem);
+}
+
+.phone-screen .phone-room #chat-group-name,
+.phone-screen .phone-room #chat-group-input,
+.phone-screen .phone-room #chat-group-meta,
+.phone-screen .phone-room::before {
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.phone-screen .chat-back,
+.phone-screen .chat-more {
+  display: block;
+  inline-size: var(--chat-header-glyph-size);
+  block-size: var(--chat-header-glyph-size);
+  margin: 0;
+  border: 0;
+  background-color: var(--phone-icon);
+  font-size: 0;
+  transform: none;
+  mask: var(--phone-control-icon) center / contain no-repeat;
+}
+
+.phone-screen .chat-back { --phone-control-icon: url("./vendor/wechat-online/icons/back-filled.svg"); }
+.phone-screen .chat-more { --phone-control-icon: url("./vendor/wechat-online/icons/more-filled.svg"); }
+
+.phone-screen .phone-composer {
+  --composer-glyph-size: clamp(20px, 7.4cqi, 32px);
+  flex-basis: clamp(28px, 10.2cqi, 46px);
+  gap: clamp(3px, 1.8cqi, 9px);
+  padding-inline: clamp(5px, 2.35cqi, 12px);
+}
+
+.phone-screen .phone-composer > .phone-composer-control:not(.phone-field) {
+  display: grid;
+  inline-size: var(--composer-glyph-size);
+  block-size: var(--composer-glyph-size);
+  flex: none;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--phone-icon);
+}
+
+.phone-screen .phone-composer-control::before {
+  content: "";
+  inline-size: 100%;
+  block-size: 100%;
+  background-color: currentColor;
+  mask: var(--phone-control-icon) center / contain no-repeat;
+}
+
+.phone-screen .phone-composer-voice { --phone-control-icon: url("./vendor/wechat-online/icons/voice-outlined.svg"); }
+.phone-screen .phone-composer-toggle { --phone-control-icon: url("./vendor/wechat-online/icons/sticker-outlined.svg"); }
+.phone-screen .phone-composer-toggle[aria-expanded="true"] { --phone-control-icon: url("./vendor/wechat-online/icons/keyboard-outlined.svg"); }
+.phone-screen .phone-composer-more { --phone-control-icon: url("./vendor/wechat-online/icons/add2-outlined.svg"); }
+
+.phone-screen button.phone-composer-control:focus-visible {
+  outline: 2px solid var(--phone-highlight);
+  outline-offset: 1px;
+}
+
+.phone-screen .phone-composer > .phone-field {
+  min-inline-size: 0;
+  height: clamp(21px, 7.65cqi, 34px);
+  padding-inline: clamp(4px, 2cqi, 8px);
+  border-color: transparent;
+  border-radius: clamp(4px, 1.65cqi, 8px);
+}
+
+@container (240px < width <= 270px) {
+  .phone-screen .phone-room[data-member-label]::before { display: inline; }
+}
+
+@container (max-width: 240px) {
+  .phone-screen .phone-chat-head {
+    grid-template-columns: 13px minmax(0, 1fr) 13px;
+    column-gap: 2px;
+    padding-inline: 3px;
+  }
+
+  .phone-screen .phone-room {
+    font-size: clamp(.7rem, 5.7cqi, .83rem);
+  }
+}

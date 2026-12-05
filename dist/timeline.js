@@ -97,11 +97,11 @@
   }
 
   function clipLabel(event, assets) {
-    if (event.type === "message") return event.speaker + " · " + event.text;
+    if (event.type === "message") return event.speaker + " · " + (event.caption || event.text);
     if (event.type === "time") return "时钟 " + event.text;
     if (event.type === "timestamp") return "时间分隔 " + event.text;
     if (event.type === "system") return event.text;
-    if (event.type === "sticker") return "表情 " + event.text;
+    if (event.type === "sticker") return "表情 " + (event.caption || event.text);
     if (event.type === "image") return assets?.get(event.text)?.name || "图片";
     return event.media?.name || "";
   }

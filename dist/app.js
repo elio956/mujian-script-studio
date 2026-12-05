@@ -71,12 +71,17 @@
   const KEYBOARD_CLOSE_TIME = 0.22;
   const MAX_TYPING_TIME = 10;
   const DEFAULT_TYPING_SPEED = 1.5;
+  const EMOJI_TOGGLE_TIME = 0.16;
+  const EMOJI_OPEN_TIME = 0.24;
+  const EMOJI_BROWSE_TIME = 0.33;
+  const EMOJI_SELECT_TIME = 0.18;
   const IDLE_TYPING = { phase: "", progress: 0, text: "", candidate: "", key: "" };
   const get = (id) => document.getElementById(id);
   const editor = get("script-input");
   const scene = get("scene-title");
   const messages = get("chat-messages");
   const chatRenderer = window.MujianWeChatOnline;
+  const emojiComposer = window.MujianEmojiComposer;
   const phoneScreen = messages.closest(".phone-screen");
   const typingKeyboard = get("phone-typing-keyboard");
   const typingText = get("phone-typing-text");
@@ -128,6 +133,7 @@
   let renderedTimeline;
   let renderedCount = -1;
   let renderedTyping = IDLE_TYPING;
+  let manualEmoji;
   let assetTab = "emoji";
   let announcement = "";
   let saveTimer;
@@ -371,6 +377,43 @@
     return { inputAt, sendAt, steps, speed };
   }
 
+  function prepareEmojiComposition(parts, start) {
+    const stages = [];
+    let point = start;
+    let prefix = "";
+    let sheet = "";
+    let lastEmoji;
+    function stage(kind, duration, details = {}) {
+      const end = point + duration;
+      stages.push({ kind, start: point, end, text: prefix, ...details });
+      point = end;
+    }
+    for (const part of parts) {
+      if (part.emoji) {
+        if (sheet !== "emoji") {
+          stage("emoji-toggle", EMOJI_TOGGLE_TIME, { fromKeyboard: sheet === "keyboard" });
+          stage("emoji-opening", EMOJI_OPEN_TIME);
+        }
+        stage("emoji-browsing", EMOJI_BROWSE_TIME, { emoji: part.emoji });
+        const before = prefix;
+        prefix += part.text;
+        stage("emoji-selecting", EMOJI_SELECT_TIME, { emoji: part.emoji, before });
+        sheet = "emoji";
+        lastEmoji = part.emoji;
+      } else {
+        const typing = prepareTyping(part.text, point);
+        stage("keyboard-opening", KEYBOARD_OPEN_TIME);
+        stage("keyboard-typing", typing.sendAt - typing.inputAt - CHECK_MESSAGE_TIME, { typing, part });
+        prefix += part.text;
+        sheet = "keyboard";
+        lastEmoji = undefined;
+      }
+    }
+    stage(`${sheet}-ready`, CHECK_MESSAGE_TIME, { emoji: lastEmoji });
+    stage(`${sheet}-sending`, SEND_PRESS_TIME, { emoji: lastEmoji });
+    return { stages, end: point, sheet, lastEmoji };
+  }
+
   function parse(script) {
     const events = [];
     const audioEvents = [];
@@ -380,6 +423,10 @@
     for (const item of STOCK_MEDIA.values()) {
       if (item.category === "images" || item.category === "stickers") assets.set(item.id, item);
     }
+    const emojiList = emojiComposer.assetList(STICKERS, draft.images);
+    const emojiLookup = new Map(emojiList.map(item => [item.id, item]));
+    for (const item of emojiList) if (!emojiLookup.has(item.name)) emojiLookup.set(item.name, item);
+    const extraEmoji = new Map();
     const lines = script.split(/\r\n|\r|\n/);
     let group = "未命名群聊";
     let sceneTime = "02:11";
@@ -387,9 +434,22 @@
     let playThrough = 0;
     let actor = "我";
 
-    function add(type, text, speaker = "我", mediaAsset = null, appearance = "") {
+    function add(type, text, speaker = "我", mediaAsset = null, appearance = "", expression) {
       const event = { type, text, speaker, at: next, media: mediaAsset };
-      if (type === "message" && isOwn(speaker)) {
+      const isMessage = type === "message";
+      const parts = expression ? [{ text: expression.src ? `[表情:${expression.id}]` : expression.id, emoji: expression }]
+        : isMessage ? emojiComposer.split(text, emojiLookup) : [];
+      if (parts.some(part => part.emoji)) {
+        event.emojiParts = parts;
+        event.caption = parts.map(part => part.emoji?.src ? `[${part.emoji.name}]` : part.text).join("");
+        for (const { emoji } of parts) if (emoji && !emojiLookup.has(emoji.id)) extraEmoji.set(emoji.id, emoji);
+      }
+      if (event.emojiParts && isOwn(speaker)) {
+        event.typingStart = next;
+        event.emojiComposition = prepareEmojiComposition(parts, next);
+        event.at = event.emojiComposition.end;
+        next = event.at;
+      } else if (isMessage && isOwn(speaker)) {
         event.typingStart = next;
         event.typing = prepareTyping(text, next);
         event.at = event.typing.sendAt + SEND_PRESS_TIME;
@@ -408,7 +468,8 @@
         return;
       }
       if (type === "time" || MEDIA_GROUPS[type]?.loop) return;
-      event.duration = type === "message" ? Math.min(5.8, 1.2 + [...text].length * 0.083)
+      const readLength = event.emojiParts?.reduce((sum, part) => sum + (part.emoji ? 1 : [...part.text].length), 0) ?? [...text].length;
+      event.duration = isMessage ? Math.min(5.8, 1.2 + readLength * 0.083)
         : type === "system" ? Math.min(4.6, 1.1 + [...text].length * 0.07) : 1.85;
       next += event.duration;
     }
@@ -440,8 +501,13 @@
         } else if (verb === "系统" || verb === "通知") {
           if (value) add("system", value);
         } else if (verb === "表情") {
-          if (assets.get(value)?.kind === "expression") add("image", value, actor, null, "expression");
-          else if (value) add("sticker", value, actor);
+          const expression = emojiComposer.expression(value, emojiLookup);
+          if (expression && assets.get(expression.id)?.kind === "expression") add("image", expression.id, actor, null, "expression", expression);
+          else if (expression) add("sticker", expression.id, actor, null, "", expression);
+          else if (value) {
+            const parts = emojiComposer.split(value, emojiLookup);
+            add(parts.length > 1 && parts.every(part => part.emoji) ? "message" : "sticker", value, actor);
+          }
         } else if (verb === "表情包") {
           const asset = assets.get(value);
           if (asset?.kind === "sticker" || asset?.category === "stickers") add("image", value, actor, null, "sticker");
@@ -472,7 +538,8 @@
       }
     }
     if (lines.length > MAX_LINES) errors.push(`预览会显示前 ${MAX_LINES} 行。`);
-    return { group, sceneTime, events, audioEvents, assets, errors, characters: [...members], members: members.size, lines: lines.length,
+    return { group, sceneTime, events, audioEvents, assets, emojiList, emojiLookup, extraEmoji: [...extraEmoji.values()], errors,
+      characters: [...members], members: members.size, lines: lines.length,
       duration: events.length ? Math.round((Math.max(next, playThrough) + 0.15) * 100) / 100 : 0 };
   }
 
@@ -523,7 +590,8 @@
     drawAvatar(avatar, displayName);
     let content;
     if (event.type === "sticker") {
-      content = node("span", "chat-sticker", event.text);
+      const item = event.emojiParts?.[0]?.emoji;
+      content = item?.src ? emojiComposer.visual(item, "chat-sticker-image") : node("span", "chat-sticker", event.text);
     } else if (event.type === "image") {
       const asset = assets.get(event.text);
       const imageClass = event.appearance === "sticker" ? "chat-pack-image"
@@ -546,6 +614,7 @@
       content = video;
     } else {
       content = chatRenderer.renderText(event.text);
+      if (event.emojiParts?.some(part => part.emoji?.src)) content.replaceChildren(...emojiComposer.content(event.emojiParts));
     }
     return chatRenderer.renderRow({ own: isOwn(event.speaker), sender: event.speaker, avatarNode: avatar, contentNode: content });
   }
@@ -561,31 +630,71 @@
     return first;
   }
 
+  function keyboardInput(typing, text, prefix = "") {
+    const { inputAt, speed, steps } = typing;
+    const elapsed = (time - inputAt) * speed;
+    const index = typingStepIndex(steps, elapsed);
+    const step = steps[index];
+    if (!step) return { ...IDLE_TYPING, phase: "typing", progress: 1, text: prefix + text };
+    const previous = steps[index - 1];
+    const start = previous?.end ?? 0;
+    const keyProgress = (elapsed - start) / (step.end - start) * step.keys.length;
+    const keyIndex = Math.floor(keyProgress);
+    return {
+      phase: "typing", progress: 1,
+      text: prefix + text.slice(0, previous?.textEnd ?? 0),
+      candidate: step.pinyin.slice(0, keyIndex + 1),
+      key: keyProgress - keyIndex < 0.7 ? step.keys[keyIndex] ?? "" : "",
+    };
+  }
+
+  function emojiPlayback(pending, sent) {
+    if (pending?.emojiComposition && time >= pending.typingStart) {
+      const stages = pending.emojiComposition.stages;
+      const stage = stages[typingStepIndex(stages, time)];
+      const { kind, start, end, text, emoji, before } = stage;
+      const ratio = (time - start) / (end - start);
+      const base = { ...IDLE_TYPING, text: before !== undefined && ratio < 0.42 ? before : text };
+      if (kind === "keyboard-opening") return { ...base, phase: "opening", progress: ratio };
+      if (kind === "keyboard-typing") return keyboardInput(stage.typing, stage.part.text, text);
+      if (kind === "keyboard-ready" || kind === "keyboard-sending") {
+        return { ...base, phase: kind === "keyboard-sending" ? "sending" : "typing", progress: 1 };
+      }
+      const emojiPhase = kind === "emoji-toggle" ? "toggling" : kind.slice("emoji-".length);
+      return { ...base, emojiPhase, emoji, canSend: Boolean(base.text),
+        emojiProgress: emojiPhase === "toggling" ? 0 : emojiPhase === "opening" ? ratio : 1,
+        ...(stage.fromKeyboard ? { phase: "typing", progress: 1 - ratio } : {}),
+      };
+    }
+    if (sent?.emojiComposition) {
+      const closing = (time - sent.at - KEYBOARD_HOLD_TIME) / KEYBOARD_CLOSE_TIME;
+      if (closing < 1) {
+        const remaining = 1 - Math.max(0, closing);
+        return sent.emojiComposition.sheet === "emoji"
+          ? { ...IDLE_TYPING, emojiPhase: "settled", emojiProgress: remaining, emoji: sent.emojiComposition.lastEmoji }
+          : { ...IDLE_TYPING, phase: "settled", progress: remaining };
+      }
+    }
+    return IDLE_TYPING;
+  }
+
   function typingState(pending, sent) {
+    if (manualEmoji) {
+      return { ...IDLE_TYPING, emojiPhase: "manual", emojiProgress: 1, emoji: manualEmoji.at(-1),
+        canSend: manualEmoji.length > 0, text: manualEmoji.map(item => item.src ? `[表情:${item.id}]` : item.id).join("") };
+    }
     if (pending?.typing && time >= pending.typingStart) {
-      const { inputAt, sendAt, speed, steps } = pending.typing;
+      const { inputAt, sendAt } = pending.typing;
       if (time < inputAt) {
         return { ...IDLE_TYPING, phase: "opening", progress: (time - pending.typingStart) / KEYBOARD_OPEN_TIME };
       }
       if (time >= sendAt) {
         return { ...IDLE_TYPING, phase: "sending", progress: 1, text: pending.text };
       }
-      const elapsed = (time - inputAt) * speed;
-      const index = typingStepIndex(steps, elapsed);
-      const step = steps[index];
-      if (!step) return { ...IDLE_TYPING, phase: "typing", progress: 1, text: pending.text };
-      const previous = steps[index - 1];
-      const start = previous?.end ?? 0;
-      const keyProgress = (elapsed - start) / (step.end - start) * step.keys.length;
-      const keyIndex = Math.floor(keyProgress);
-      return {
-        phase: "typing",
-        progress: 1,
-        text: pending.text.slice(0, previous?.textEnd ?? 0),
-        candidate: step.pinyin.slice(0, keyIndex + 1),
-        key: keyProgress - keyIndex < 0.7 ? step.keys[keyIndex] ?? "" : "",
-      };
+      return keyboardInput(pending.typing, pending.text);
     }
+    const emojiState = emojiPlayback(pending, sent);
+    if (emojiState !== IDLE_TYPING) return emojiState;
     if (sent?.typing) {
       const closing = (time - sent.at - KEYBOARD_HOLD_TIME) / KEYBOARD_CLOSE_TIME;
       if (closing < 1) return { ...IDLE_TYPING, phase: "settled", progress: 1 - Math.max(0, closing) };
@@ -604,12 +713,16 @@
     if (phaseChanged || state.progress !== renderedTyping.progress) {
       phoneScreen.style.setProperty("--phone-keyboard-progress", state.progress.toFixed(3));
     }
-    if (state.text !== renderedTyping.text) typingText.textContent = state.text;
+    if (state.text !== renderedTyping.text || timeline !== renderedTimeline && state.text) {
+      if (state.text.includes("[表情")) typingText.replaceChildren(...emojiComposer.content(emojiComposer.split(state.text, timeline.emojiLookup)));
+      else typingText.textContent = state.text;
+    }
     if (typingCandidate && state.candidate !== renderedTyping.candidate) typingCandidate.textContent = state.candidate;
     if (state.key !== renderedTyping.key) {
       typingKeys.get(renderedTyping.key)?.classList.remove("is-key-pressed");
       typingKeys.get(state.key)?.classList.add("is-key-pressed");
     }
+    emojiComposer.draw(state);
     renderedTyping = state;
   }
 
@@ -625,7 +738,7 @@
     const sameRows = renderedTimeline === timeline && renderedCount === count;
     const typing = typingState(timeline.events[count], timeline.events[count - 1]);
     const composerResizes = typing.progress !== renderedTyping.progress || typing.text !== renderedTyping.text ||
-      Boolean(typing.phase) !== Boolean(renderedTyping.phase);
+      Boolean(typing.phase) !== Boolean(renderedTyping.phase) || typing.emojiProgress !== renderedTyping.emojiProgress;
     if (sameRows && !composerResizes) {
       showTyping(typing);
       return;
@@ -794,6 +907,7 @@
       return;
     }
     if (!timeline.duration) return;
+    manualEmoji = undefined;
     stopAudition();
     if (time >= timeline.duration - 0.03) time = 0;
     playbackStart = performance.now() - time * 1000;
@@ -805,7 +919,9 @@
 
   function applyScript(fullPreview = true, follow = true, previewTime = 0) {
     setPlaying(false);
+    manualEmoji = undefined;
     timeline = parse(editor.value);
+    emojiComposer.catalogTiles(timeline.emojiList, timeline.extraEmoji);
     time = fullPreview ? timeline.duration : Math.min(previewTime, timeline.duration);
     progress.max = String(timeline.duration || 0.01);
     progress.disabled = !timeline.duration;
@@ -930,8 +1046,9 @@
     let replaceStart = start;
     let replaceEnd = end;
     let insertion;
+    const expression = mode === "emoji" ? timeline.emojiLookup.get(value) : undefined;
     if (mode === "emoji" && insideDialogue) {
-      insertion = value;
+      insertion = expression?.src ? `[表情:${value}]` : value;
     } else {
       replaceStart = lineEnd;
       replaceEnd = lineEnd;
@@ -1102,7 +1219,7 @@
     gallery.setAttribute("aria-label", choosingAvatars ? "为选定角色设置头像" : "点击素材插入剧本");
     assetTypeNote.hidden = !stickerCategory;
     assetTypeNote.textContent = assetTab === "stickers" ? "可粘贴图片、导入 GIF，或从聊天截图裁切。"
-      : stickerCategory ? "从微信或抖音复制小表情，再粘贴到这里。" : "";
+      : stickerCategory ? "内置 WeChat Online 表情，也可粘贴小表情图片。" : "";
     const categoryButtons = tabs.querySelectorAll("[data-assets]");
     for (const button of categoryButtons) {
       const selected = button.dataset.assets === assetTab;
@@ -1121,11 +1238,10 @@
     const items = document.createDocumentFragment();
     const stock = [...STOCK_MEDIA.values()].filter((item) => item.category === assetTab);
     if (assetTab === "emoji") {
-      for (const [visual, label] of STICKERS) {
-        items.append(assetButton(label, visual, () => insertLine(visual, "emoji")));
-      }
-      for (const image of draft.images.filter((image) => image.kind === "expression")) {
-        items.append(assetButton(image.name, image.data, () => insertLine(`[表情] ${image.id}`), true));
+      for (const { id, name, src } of timeline.emojiList) {
+        const tile = assetButton(name, src || id, () => insertLine(id, "emoji"), Boolean(src));
+        tile.dataset.emojiAsset = id;
+        items.append(tile);
       }
     } else if (assetTab === "stickers") {
       for (const image of [...draft.images.filter((image) => image.kind === "sticker"), ...stock]) {
@@ -1227,6 +1343,11 @@
       }
     }
     if (added) {
+      if (kind === "expression") {
+        const wasRunning = running;
+        applyScript(time >= timeline.duration, false, time);
+        if (wasRunning && time < timeline.duration - 0.03) toggle();
+      }
       queueSave();
       flush();
     }
@@ -1485,6 +1606,7 @@
   playButton.addEventListener("click", toggle);
   restartButton.addEventListener("click", () => {
     setPlaying(false);
+    manualEmoji = undefined;
     time = 0;
     draw();
   });
@@ -1499,10 +1621,50 @@
     queueSave();
   });
   progress.addEventListener("input", () => {
+    manualEmoji = undefined;
     time = +progress.value;
     if (running) playbackStart = performance.now() - time * 1000;
     draw();
     syncPlayback(true);
+  });
+  function dismissManualEmoji() {
+    if (!manualEmoji) return false;
+    manualEmoji = undefined;
+    draw(false);
+    return true;
+  }
+
+  emojiComposer.connect({
+    onToggle() {
+      if (dismissManualEmoji() || running || renderedTyping.phase || renderedTyping.emojiPhase) return;
+      manualEmoji = [];
+      draw(false);
+    },
+    onSelect(item) {
+      if (!manualEmoji || manualEmoji.length >= 24) return;
+      manualEmoji.push(item);
+      draw(false);
+    },
+    onDelete() {
+      if (!manualEmoji?.length) return;
+      manualEmoji.pop();
+      draw(false);
+    },
+    onSend() {
+      if (!manualEmoji?.length) return;
+      const symbols = renderedTyping.text;
+      const text = editor.value;
+      const line = `${text && !text.endsWith("\n") ? "\n" : ""}我：${symbols}`;
+      if (text.length + line.length > MAX_SCRIPT) {
+        announcement = "剧本已达到最大长度。";
+        setWarning();
+        return;
+      }
+      editor.setRangeText(line, text.length, text.length, "end");
+      input();
+      emojiComposer.toggle.focus({ preventScroll: true });
+    },
+    onDismiss: dismissManualEmoji,
   });
   tabs.addEventListener("click", (event) => {
     const button = event.target.closest("[data-assets]");
