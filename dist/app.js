@@ -1118,9 +1118,19 @@
     if (hadFocus) tabButton?.focus({ preventScroll: true });
   }
 
+  function revealGutterLine(button) {
+    if (button.offsetTop < editor.scrollTop) editor.scrollTop = button.offsetTop;
+    else if (button.offsetTop >= editor.scrollTop + editor.clientHeight) {
+      editor.scrollTop = button.offsetTop - editor.clientHeight + Math.min(button.offsetHeight, editor.clientHeight);
+    }
+    lineNumbers.scrollTop = editor.scrollTop;
+  }
+
   lineNumbers.addEventListener("click", (event) => {
     const button = event.target.closest("button[data-line]");
-    if (button) window.MujianTimeline.seek(Number(button.dataset.seekTo), true);
+    if (!button) return;
+    revealGutterLine(button);
+    window.MujianTimeline.seek(Number(button.dataset.seekTo), true);
   });
 
   lineNumbers.addEventListener("focusin", (event) => {
@@ -1130,11 +1140,7 @@
     if (previous && previous !== button) previous.tabIndex = -1;
     button.tabIndex = 0;
     gutterEntryLine = Number(button.dataset.line);
-    if (button.offsetTop < editor.scrollTop) editor.scrollTop = button.offsetTop;
-    else if (button.offsetTop >= editor.scrollTop + editor.clientHeight) {
-      editor.scrollTop = button.offsetTop - editor.clientHeight + Math.min(button.offsetHeight, editor.clientHeight);
-    }
-    lineNumbers.scrollTop = editor.scrollTop;
+    if (button.matches(":focus-visible")) revealGutterLine(button);
   });
 
   lineNumbers.addEventListener("keydown", (event) => {
@@ -1145,7 +1151,10 @@
     event.preventDefault();
     const next = event.key === "Home" ? buttons[0] : event.key === "End" ? buttons.at(-1)
       : buttons[index + (event.key === "ArrowUp" ? -1 : 1)];
-    next?.focus({ preventScroll: true });
+    if (next) {
+      revealGutterLine(next);
+      next.focus({ preventScroll: true });
+    }
   });
 
   function input(script = editor.value, keepPlayback = false) {
