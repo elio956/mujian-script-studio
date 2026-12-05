@@ -135,7 +135,11 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
 .tool-pause { width: 8px; height: 9px; border: solid currentColor; border-width: 0 2px; }
 .editor-area { display: flex; flex: 1 1 auto; min-height: 220px; height: 0; position: relative; background: #fcfcf8; }
 .line-numbers, #script-input { margin: 0; border: 0; padding: 15px 0; font: .92rem/1.9 var(--mono); font-variant-numeric: tabular-nums; }
-.line-numbers { width: 48px; flex: 0 0 48px; text-align: right; padding-right: 12px; color: #697769; border-right: 1px solid #eef1e8; background: #f6f8f0; overflow: hidden; user-select: none; }
+.line-numbers { position: relative; width: 48px; flex: 0 0 48px; text-align: right; color: #697769; border-right: 1px solid #eef1e8; background: #f6f8f0; overflow: hidden; user-select: none; }
+.line-number { display: block; width: 100%; padding-right: 12px; }
+button.line-number { display: flex; justify-content: flex-end; align-items: flex-start; padding: 0 12px 0 0; border: 0; background: transparent; color: #41664c; font: inherit; font-variant-numeric: inherit; cursor: pointer; }
+button.line-number:hover, button.line-number:focus-visible { background: #e8f0e2; }
+button.line-number:focus-visible { outline: 1px solid currentColor; outline-offset: -1px; }
 #script-input { flex: 1; width: 100%; min-width: 0; padding-left: 12px; padding-right: 13px; resize: none; outline-offset: -2px; color: #202c24; background: transparent; overflow-y: auto; tab-size: 4; caret-color: #487144; scrollbar-width: thin; scrollbar-color: #c4d2c2 transparent; }
 #script-input::placeholder { color: #657366; opacity: 1; }
 #script-input::selection { background: #dceccb; }

@@ -161,6 +161,7 @@
   let playbackStart = 0;
   let gutterMirror;
   let gutterWidth = 0;
+  let gutterEntryLine;
 
   function node(tag, className, content) {
     const result = document.createElement(tag);
@@ -443,13 +444,13 @@
     let next = 0.35;
     let playThrough = 0;
     for (const event of steps) {
+      event.at = next;
       if (event.type === "pause") {
         next += event.duration;
         continue;
       }
 
       const { type, text, speaker, media } = event;
-      event.at = next;
       if (type === "viewMedia") {
         event.openAt = next + MEDIA_PRESS_TIME;
         const hold = event.hold ?? (event.target.type === "video" ? event.target.media.duration : PHOTO_VIEW_HOLD);
@@ -498,6 +499,7 @@
     const events = [];
     const steps = [];
     const views = [];
+    const lineEvents = new Map();
     const attachments = new Map();
     const clickedVideos = new Set();
     const audioEvents = [];
@@ -517,6 +519,7 @@
     let sceneTime = "02:11";
     let actor = "我";
     let pendingView;
+    let lineNumber;
 
     function add(type, text, speaker = "我", mediaAsset = null, appearance = "", expression) {
       const event = { type, text, speaker, media: mediaAsset };
@@ -531,6 +534,7 @@
       if (appearance) event.appearance = appearance;
       events.push(event);
       steps.push(event);
+      lineEvents.set(lineNumber, event);
       if (type === "video" || type === "image" && !appearance) attachments.set(attachmentKey(speaker, type, text), event);
       if (Object.hasOwn(MEDIA_GROUPS, type) && type !== "video") audioEvents.push(event);
       if (type === "message" || type === "sticker" || type === "image" || type === "video" || type === "voice") {
@@ -542,6 +546,7 @@
     for (const [index, raw] of lines.slice(0, MAX_LINES).entries()) {
       const line = raw.trim();
       if (!line) continue;
+      lineNumber = index + 1;
       const command = line.match(SCRIPT_COMMAND);
       const verb = command && (command[1] || command[2]).trim();
       if (verb !== "停顿") pendingView = undefined;
@@ -588,8 +593,15 @@
         } else if (verb === "停顿") {
           const hold = value.match(/^(\d+(?:\.\d+)?)\s*秒?$/);
           if (!hold || +hold[1] > 60) errors.push(`第 ${index + 1} 行的停顿请填写 0 到 60 秒。`);
-          else if (pendingView) pendingView.hold = (pendingView.hold ?? 0) + Number(hold[1]);
-          else steps.push({ type: "pause", duration: Number(hold[1]) });
+          else if (pendingView) {
+            const offset = pendingView.hold ?? 0;
+            lineEvents.set(lineNumber, { view: pendingView, offset });
+            pendingView.hold = offset + Number(hold[1]);
+          } else {
+            const pause = { type: "pause", duration: Number(hold[1]) };
+            steps.push(pause);
+            lineEvents.set(lineNumber, pause);
+          }
         } else if (verb === "时间分隔") {
           if (value) add("timestamp", value);
         } else if (verb === "系统" || verb === "通知") {
@@ -638,7 +650,7 @@
     }
     if (lines.length > MAX_LINES) errors.push(`预览会显示前 ${MAX_LINES} 行。`);
     const duration = scheduleScript(steps, clickedVideos);
-    return { group, sceneTime, events, audioEvents, views, assets, emojiList, emojiLookup, extraEmoji: [...extraEmoji.values()], errors,
+    return { group, sceneTime, events, audioEvents, views, lineEvents, assets, emojiList, emojiLookup, extraEmoji: [...extraEmoji.values()], errors,
       characters: [...members], members: manualMemberCount ?? members.size, manualMemberCount, lines: lines.length,
       duration: events.length ? duration : 0 };
   }
@@ -1048,6 +1060,17 @@
     draw(follow);
   }
 
+  function gutterSeekTime(line) {
+    const event = timeline?.lineEvents.get(line);
+    if (!event || !timeline.duration) return undefined;
+    const { eventSeekTime } = window.MujianTimeline;
+    if (event.view) {
+      const time = eventSeekTime({ at: event.view.openAt + event.offset });
+      return time < event.view.at + event.view.duration ? time : eventSeekTime(event.view);
+    }
+    return eventSeekTime(event);
+  }
+
   function syncGutter() {
     if (!lineNumbers) return;
     if (!gutterMirror) {
@@ -1068,15 +1091,62 @@
       .map((line) => node("div", undefined, line || "\u00a0"));
     gutterMirror.replaceChildren(...measured);
     const margin = document.createDocumentFragment();
+    const hadFocus = lineNumbers.contains(document.activeElement);
+    let firstButton;
+    let tabButton;
     for (const [index, line] of measured.entries()) {
-      const counter = node("span", undefined, String(index + 1));
-      counter.style.display = "block";
+      const number = index + 1;
+      const seconds = gutterSeekTime(number);
+      const counter = node(seconds === undefined ? "span" : "button", "line-number", String(number));
+      if (seconds !== undefined) {
+        counter.type = "button";
+        counter.dataset.line = String(number);
+        counter.dataset.seekTo = String(seconds);
+        counter.title = `定位第 ${number} 行 · ${clock(seconds)}`;
+        counter.setAttribute("aria-label", `定位第 ${number} 行，${clock(seconds)}`);
+        counter.tabIndex = -1;
+        firstButton ??= counter;
+        if (number === gutterEntryLine) tabButton = counter;
+      }
       counter.style.height = line.getBoundingClientRect().height + "px";
       margin.append(counter);
     }
+    tabButton ??= firstButton;
+    if (tabButton) tabButton.tabIndex = 0;
     lineNumbers.replaceChildren(margin);
     lineNumbers.scrollTop = editor.scrollTop;
+    if (hadFocus) tabButton?.focus({ preventScroll: true });
   }
+
+  lineNumbers.addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-line]");
+    if (button) window.MujianTimeline.seek(Number(button.dataset.seekTo), true);
+  });
+
+  lineNumbers.addEventListener("focusin", (event) => {
+    const button = event.target.closest("button[data-line]");
+    if (!button) return;
+    const previous = lineNumbers.querySelector("button[tabindex='0']");
+    if (previous && previous !== button) previous.tabIndex = -1;
+    button.tabIndex = 0;
+    gutterEntryLine = Number(button.dataset.line);
+    if (button.offsetTop < editor.scrollTop) editor.scrollTop = button.offsetTop;
+    else if (button.offsetTop >= editor.scrollTop + editor.clientHeight) {
+      editor.scrollTop = button.offsetTop - editor.clientHeight + Math.min(button.offsetHeight, editor.clientHeight);
+    }
+    lineNumbers.scrollTop = editor.scrollTop;
+  });
+
+  lineNumbers.addEventListener("keydown", (event) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || !["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+    const buttons = [...lineNumbers.querySelectorAll("button[data-line]")];
+    const index = buttons.indexOf(event.target);
+    if (index < 0) return;
+    event.preventDefault();
+    const next = event.key === "Home" ? buttons[0] : event.key === "End" ? buttons.at(-1)
+      : buttons[index + (event.key === "ArrowUp" ? -1 : 1)];
+    next?.focus({ preventScroll: true });
+  });
 
   function input(script = editor.value, keepPlayback = false) {
     if (script.length > MAX_SCRIPT) {

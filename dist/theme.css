@@ -200,6 +200,9 @@
   background: var(--inset);
   color: var(--subtle);
 }
+:root[data-theme="dark"] button.line-number { color: #b7cdb4; }
+:root[data-theme="dark"] button.line-number:hover,
+:root[data-theme="dark"] button.line-number:focus-visible { background: var(--hover); }
 :root[data-theme="dark"] #script-input { color: var(--ink); caret-color: var(--accent); }
 :root[data-theme="dark"] #script-input::placeholder { color: var(--subtle); }
 :root[data-theme="dark"] #script-input::selection { background: #465f43; color: #fff; }

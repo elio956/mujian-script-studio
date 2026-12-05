@@ -162,7 +162,7 @@
           <button type="button" class="tool-button" data-insert="pause"><span aria-hidden="true" class="tool-icon tool-pause"></span>停顿</button>
         </div>
         <div class="editor-area">
-          <pre id="line-numbers" class="line-numbers" aria-hidden="true">1</pre>
+          <div id="line-numbers" class="line-numbers" role="group" aria-label="按剧本行号定位时间轴"><span class="line-number">1</span></div>
           <textarea id="script-input" spellcheck="false" aria-labelledby="editor-title" aria-describedby="syntax-help" wrap="soft" placeholder="[群名] 夜班调度群&#10;[时间] 02:11&#10;我：有人在站台吗？"></textarea>
         </div>
         <div id="script-warning" class="script-warning" role="status" hidden></div>
@@ -172,6 +172,7 @@
             <div class="help-popover">
               <strong>一行写一条事件</strong>
             <p>按 Enter 换行后选择发送人，Shift + Enter 直接换行。</p>
+              <p>点击左侧行号可定位对应的时间轴和手机画面。</p>
               <p><code>许棠：我还在站台。</code> 显示为左侧对白。</p>
               <p><code>我：在原地等我。</code> 显示为右侧对白。</p>
               <p><code>[群名] 夜班调度群</code> 与 <code>[时间] 02:11</code> 设置手机界面。</p>

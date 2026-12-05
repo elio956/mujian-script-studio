@@ -110,6 +110,15 @@
     return event.media?.name || "";
   }
 
+  function eventSeekTime(event) {
+    const start = Math.ceil((event.typingStart ?? event.at) * 100) / 100;
+    if (event.type === "viewMedia") {
+      const open = Math.ceil(event.openAt * 100) / 100;
+      if (open < event.at + event.duration) return open;
+    }
+    return start;
+  }
+
   function collectClips(model) {
     const clips = [];
     const nextLoop = new Map();
@@ -145,8 +154,7 @@
       }
       const label = clipLabel(event, model.assets);
       if (!label) continue;
-      const seekStart = opensViewer && end - event.openAt >= 0.01 - 1e-8 ? event.openAt : start;
-      const seekTo = opensViewer || event.typingStart !== undefined ? Math.ceil(seekStart * 100 - 1e-8) / 100 : seekStart;
+      const seekTo = eventSeekTime(event);
       clips.push({ lane, label, at: start, seekTo, end: Math.min(duration, Math.max(start + 0.06, end)) });
     }
     return clips.reverse();
@@ -179,7 +187,11 @@
     position = duration ? Math.min(duration, Math.max(0, value)) : 0;
     playhead.style.left = (duration ? position / duration * 100 : 0) + "%";
     playhead.hidden = duration <= 0;
-    if (!trackWidth || !duration || play?.getAttribute("aria-pressed") !== "true") return;
+    if (play?.getAttribute("aria-pressed") === "true") revealPlayhead();
+  }
+
+  function revealPlayhead() {
+    if (!trackWidth || !duration) return;
     const x = labelWidth + position / duration * trackWidth;
     const left = scroll.scrollLeft + labelWidth;
     const right = scroll.scrollLeft + scroll.clientWidth;
@@ -187,10 +199,11 @@
     else if (x < left) scroll.scrollLeft = x - labelWidth;
   }
 
-  function seek(time) {
-    if (!duration) return;
+  function seek(time, reveal = false) {
+    if (!duration || !Number.isFinite(time)) return;
     progress.value = String(Math.max(0, Math.min(duration, time)));
     progress.dispatchEvent(new Event("input", { bubbles: true }));
+    if (reveal) revealPlayhead();
   }
 
   surface.addEventListener("click", (event) => {
@@ -206,6 +219,6 @@
   });
 
   new ResizeObserver(drawRuler).observe(scroll);
-  window.MujianTimeline = { update, setTime };
+  window.MujianTimeline = { update, setTime, eventSeekTime, seek };
 })();
 
