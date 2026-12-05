@@ -4,6 +4,7 @@
   const STORAGE_KEY = "screenplay-studio.draft.v1";
   const MAX_SCRIPT = 100000;
   const MAX_LINES = 2500;
+  const SCRIPT_COMMAND = /^(?:\[([^\]]+)\]|【([^】]+)】)\s*[:：]?\s*(.*)$/;
   const MAX_IMAGE_BYTES = 950000;
   const MAX_IMAGE_TOTAL = 3000000;
   const MAX_IMAGES = 24;
@@ -67,6 +68,7 @@
   const phoneScreen = messages.closest(".phone-screen");
   const phoneThemeToggle = get("phone-theme-toggle");
   const groupName = get("chat-group-name");
+  const groupInput = get("chat-group-input");
   const groupMeta = get("chat-group-meta");
   const groupRoom = groupName.parentElement;
   const phoneTime = get("phone-time");
@@ -102,6 +104,7 @@
   const inlineVideos = new Map();
   let audition;
   let timeline;
+  let editingGroupDraft;
   let renderedTimeline;
   let renderedCount = -1;
   let assetTab = "emoji";
@@ -353,7 +356,7 @@
     for (const [index, raw] of lines.slice(0, MAX_LINES).entries()) {
       const line = raw.trim();
       if (!line) continue;
-      const command = line.match(/^(?:\[([^\]]+)\]|【([^】]+)】)\s*[:：]?\s*(.*)$/);
+      const command = line.match(SCRIPT_COMMAND);
       if (command) {
         const verb = (command[1] || command[2]).trim();
         const value = command[3].trim();
@@ -718,12 +721,68 @@
     lineNumbers.scrollTop = editor.scrollTop;
   }
 
-  function input() {
-    if (editor.value.length > MAX_SCRIPT) editor.value = editor.value.slice(0, MAX_SCRIPT);
-    draft.script = editor.value;
+  function input(script = editor.value) {
+    if (script.length > MAX_SCRIPT) {
+      script = script.slice(0, MAX_SCRIPT);
+      editor.value = script;
+    }
+    draft.script = script;
     announcement = "";
     applyScript(true, false);
     queueSave();
+  }
+
+  function renameGroup(name) {
+    // Textareas normalize line endings, but an imported draft can retain them.
+    const normalized = (text) => text.replace(/\r\n?/g, "\n");
+    const script = normalized(draft.script) === editor.value ? draft.script : editor.value;
+    const lines = script.split(/(\r\n|\r|\n)/);
+    let offset = 0;
+    let effective;
+    let empty;
+    for (let i = 0; i < lines.length && i / 2 < MAX_LINES; i += 2) {
+      const raw = lines[i];
+      const line = raw.trim();
+      const command = line.match(SCRIPT_COMMAND);
+      if (command && (command[1] || command[2]).trim() === "群名") {
+        const oldName = command[3];
+        const index = oldName ? raw.length - raw.trimStart().length + line.length - oldName.length : raw.length;
+        const change = { start: offset + index, end: offset + index + oldName.length, prefix: raw.slice(0, index) };
+        if (oldName) effective = change;
+        else empty = change;
+      }
+      offset += raw.length + (lines[i + 1]?.length ?? 0);
+    }
+
+    const change = effective ?? empty ?? { start: 0, end: 0, prefix: "[群名]" };
+    const needsColon = /^[:：]/.test(name) && !/[:：]\s*$/.test(change.prefix);
+    const separator = needsColon ? "： " : !effective && !/\s$/.test(change.prefix) ? " " : "";
+    const newDirective = !effective && !empty;
+    const ending = newDirective && script ? (lines[1] ?? "\n") : "";
+    const replacement = (newDirective ? change.prefix : "") + separator + name + ending;
+    const next = script.slice(0, change.start) + replacement + script.slice(change.end);
+    if (next.length > MAX_SCRIPT) {
+      announcement = "剧本已达到最大长度。";
+      setWarning();
+      return;
+    }
+    const start = normalized(script.slice(0, change.start)).length;
+    const end = start + normalized(script.slice(change.start, change.end)).length;
+    const scroll = editor.scrollTop;
+    editor.setRangeText(normalized(replacement), start, end, "preserve");
+    editor.scrollTop = scroll;
+    input(next);
+  }
+
+  function finishGroupEdit(commit, restoreFocus = false) {
+    if (groupInput.hidden) return;
+    const name = groupInput.value.replace(/[\u2028\u2029]/g, " ").trim();
+    const currentDraft = editingGroupDraft === draft;
+    editingGroupDraft = undefined;
+    groupInput.hidden = true;
+    groupName.hidden = false;
+    if (commit && currentDraft && name && name !== timeline.group) renameGroup(name);
+    if (restoreFocus) groupName.focus({ preventScroll: true });
   }
 
   function insertLine(value, mode = "line") {
@@ -1248,7 +1307,21 @@
     }
   }
 
-  editor.addEventListener("input", input);
+  editor.addEventListener("input", () => input());
+  groupName.addEventListener("click", () => {
+    editingGroupDraft = draft;
+    groupInput.value = timeline.group;
+    groupName.hidden = true;
+    groupInput.hidden = false;
+    groupInput.focus({ preventScroll: true });
+    groupInput.select();
+  });
+  groupInput.addEventListener("keydown", (event) => {
+    if (event.isComposing || event.keyCode === 229 || (event.key !== "Enter" && event.key !== "Escape")) return;
+    event.preventDefault();
+    finishGroupEdit(event.key === "Enter", true);
+  });
+  groupInput.addEventListener("blur", () => finishGroupEdit(true));
   messages.addEventListener("click", (event) => {
     const button = event.target.closest(".chat-avatar[data-character]");
     if (!button) return;
@@ -1312,7 +1385,7 @@
   pasteMaterial.addEventListener("click", importClipboardStickers);
   window.MujianStickerCrop?.connect(cropSticker, (file) => addImages([file], "stickers"));
   window.addEventListener("paste", (event) => {
-    if (assetTab !== "emoji" && assetTab !== "stickers") return;
+    if (event.target === groupInput || (assetTab !== "emoji" && assetTab !== "stickers")) return;
     const clipboard = event.clipboardData;
     const files = Array.from(clipboard?.files ?? []).filter((file) => CLIPBOARD_IMAGE_FORMATS.includes(file.type));
     if (!files.length) {

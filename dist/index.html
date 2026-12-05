@@ -92,14 +92,21 @@
           <div class="phone">
             <div class="phone-screen" data-phone-theme="day">
               <div class="phone-status" aria-hidden="true">
-                <span id="phone-time">02:11</span>
-                <span class="front-camera"></span>
-                <span class="phone-indicators"><span class="signal"><i></i><i></i><i></i><i></i></span><span class="phone-wifi"></span><span class="battery"><i></i></span></span>
+                <span class="phone-status-left">
+                  <span id="phone-time">02:11</span>
+                  <span class="phone-silent"></span>
+                </span>
+                <span class="phone-indicators">
+                  <span class="signal"><i></i><i></i><i></i><i></i></span>
+                  <span class="phone-wifi"><i></i></span>
+                  <span class="battery">100</span>
+                </span>
               </div>
               <div class="phone-chat-head">
                 <span class="chat-back" aria-hidden="true"></span>
                 <div class="phone-room">
-                  <strong id="chat-group-name">群聊</strong>
+                  <button type="button" id="chat-group-name" title="修改群聊名称">群聊</button>
+                  <input type="text" id="chat-group-input" aria-label="修改群聊名称" autocomplete="off" enterkeyhint="done" hidden>
                   <span id="chat-group-meta"></span>
                 </div>
                 <span class="chat-more" aria-hidden="true">···</span>

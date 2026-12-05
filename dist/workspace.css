@@ -205,7 +205,6 @@
   color: var(--phone-ink);
 }
 
-.front-camera { background: #1b2024; }
 
 .phone-chat-head {
   flex-basis: clamp(43px, 2.7vw, 58px);
@@ -215,8 +214,6 @@
   background: var(--phone-chrome);
 }
 
-.phone-chat-head strong { font-size: clamp(.82rem, .66vw, 1rem); }
-.phone-chat-head #chat-group-meta { color: #586374; }
 .chat-back { border-color: #374453; }
 .chat-more { color: #374453; }
 
