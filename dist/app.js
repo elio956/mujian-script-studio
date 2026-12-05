@@ -438,7 +438,7 @@
     function add(type, text, speaker = "我", mediaAsset = null, appearance = "", expression) {
       const event = { type, text, speaker, at: next, media: mediaAsset };
       const isMessage = type === "message";
-      const parts = expression ? [{ text: expression.src ? `[表情:${expression.id}]` : expression.id, emoji: expression }]
+      const parts = expression ? [{ text: emojiComposer.symbol(expression), emoji: expression }]
         : isMessage ? emojiComposer.split(text, emojiLookup) : [];
       if (parts.some(part => part.emoji)) {
         event.emojiParts = parts;
@@ -502,6 +502,11 @@
         } else if (verb === "系统" || verb === "通知") {
           if (value) add("system", value);
         } else if (verb === "表情") {
+          const sequence = emojiComposer.expressionSequence(line, emojiLookup);
+          if (sequence) {
+            add("message", sequence, actor);
+            continue;
+          }
           const expression = emojiComposer.expression(value, emojiLookup);
           if (expression && assets.get(expression.id)?.kind === "expression") add("image", expression.id, actor, null, "expression", expression);
           else if (expression) add("sticker", expression.id, actor, null, "", expression);
@@ -532,7 +537,7 @@
       const dialogue = line.match(/^([^:：]{1,48})[:：]\s*(.*)$/);
       if (dialogue && dialogue[1].trim() && !/^\d+$/.test(dialogue[1].trim())) {
         actor = dialogue[1].trim();
-        if (dialogue[2]) add("message", dialogue[2], actor);
+        if (dialogue[2]) add("message", emojiComposer.expressionSequence(dialogue[2], emojiLookup) ?? dialogue[2], actor);
       } else {
         actor = "我";
         add("message", line, actor);
@@ -675,7 +680,7 @@
   function typingState(pending, sent) {
     if (manualEmoji) {
       return { ...IDLE_TYPING, emojiPhase: "manual", emojiProgress: 1, emoji: manualEmoji.at(-1),
-        canSend: manualEmoji.length > 0, text: manualEmoji.map(item => item.src ? `[表情:${item.id}]` : item.id).join("") };
+        canSend: manualEmoji.length > 0, text: manualEmoji.map(emojiComposer.symbol).join("") };
     }
     if (pending?.typing && time >= pending.typingStart) {
       const { inputAt, sendAt } = pending.typing;

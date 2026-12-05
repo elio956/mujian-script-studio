@@ -4,6 +4,7 @@
   const segmenter = typeof Intl.Segmenter === "function" ? new Intl.Segmenter("zh", { granularity: "grapheme" }) : null;
   const emojiGlyph = /\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20e3/u;
   const inlineToken = /\[(?:表情)[:：]([^\]\n]{1,80})\]/g;
+  const expressionCommand = /(?:\[\s*表情\s*\]|【\s*表情\s*】)\s*[:：]?\s*/u;
   const toggle = document.getElementById("phone-emoji-toggle");
   const panel = document.getElementById("phone-emoji-panel");
   const scroll = panel.querySelector(".phone-emoji-scroll");
@@ -36,6 +37,18 @@
     if (!emojiGlyph.test(value)) return undefined;
     const parts = split(value, lookup);
     return parts.length === 1 ? parts[0].emoji : undefined;
+  }
+
+  function symbol(item) {
+    return item.src ? `[表情:${item.id}]` : item.id;
+  }
+
+  function expressionSequence(text, lookup) {
+    const [prefix, ...values] = text.split(expressionCommand);
+    if (prefix.trim() || values.length < 2) return undefined;
+    const items = values.map(value => expression(value.trim(), lookup));
+    // Keep each occurrence, even when the same asset is selected repeatedly.
+    return items.every(Boolean) ? items.map(symbol).join("") : undefined;
   }
 
   function split(text, lookup) {
@@ -140,5 +153,5 @@
     });
   }
 
-  window.MujianEmojiComposer = { assetList, expression, split, visual, content, catalogTiles, draw, connect, toggle };
+  window.MujianEmojiComposer = { assetList, expression, expressionSequence, symbol, split, visual, content, catalogTiles, draw, connect, toggle };
 })();
