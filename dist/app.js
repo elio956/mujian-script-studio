@@ -11,6 +11,7 @@
   const MAX_AVATAR_TOTAL = 480000;
   const MAX_AVATAR_COUNT = MAX_LINES;
   const AVATAR_ID = /^avatar-[a-z0-9_-]{1,60}$/;
+  const RETIRED_AVATAR_ID = /^avatar-(?:people|pet|places|pixel|objects|abstract)-(?:0[1-9]|1[0-9]|2[0-2])$/;
   const MAX_MEDIA_ITEM = 18 * 1024 * 1024;
   const MAX_MEDIA_TOTAL = 44 * 1024 * 1024;
   const MAX_MEDIA_COUNT = 24;
@@ -36,6 +37,7 @@
       (item.category === "images" || item.category === "stickers" || (Number.isFinite(item.duration) && item.duration > 0)))
     .map((item) => [item.id, item]));
   const AVATAR_LIBRARY = new Map((window.MujianAvatarAssets ?? []).map((item) => [item.id, item.src]));
+  const DEFAULT_AVATAR_IDS = [...AVATAR_LIBRARY.keys()].filter((id) => id.startsWith("avatar-xhs-")).sort();
   const DEFAULT_TITLE = "第一幕 · 六分钟后";
   const DEFAULT_SCRIPT = [
     "[群名] 北环站 · 夜班组",
@@ -177,7 +179,11 @@
       const name = characterName(speaker.trim());
       total += hasImage ? data.length : 0;
       if (avatars.has(name) || total > MAX_AVATAR_TOTAL) throw new Error("头像素材编号重复或总大小超出限制。");
-      avatars.set(name, hasImage ? data : assetId);
+      let avatar = hasImage ? data : assetId;
+      if (!hasImage && RETIRED_AVATAR_ID.test(assetId) && !AVATAR_LIBRARY.has(assetId)) {
+        avatar = defaultAvatarId(name) ?? assetId;
+      }
+      avatars.set(name, avatar);
     }
     return avatars;
   }
@@ -406,19 +412,38 @@
       duration: events.length ? Math.round((Math.max(next, playThrough) + 0.15) * 100) / 100 : 0 };
   }
 
+  function defaultAvatarId(name) {
+    if (!DEFAULT_AVATAR_IDS.length) return undefined;
+    let hash = 2_166_136_261;
+    for (const character of name.normalize("NFC")) {
+      hash = Math.imul(hash ^ character.codePointAt(0), 16_777_619);
+    }
+    return DEFAULT_AVATAR_IDS[(hash >>> 0) % DEFAULT_AVATAR_IDS.length];
+  }
+
+  function resolvedAvatar(name) {
+    const saved = draft.avatars.get(name);
+    if (saved && (!AVATAR_ID.test(saved) || AVATAR_LIBRARY.has(saved))) return saved;
+    return defaultAvatarId(name);
+  }
+
   function drawAvatar(button, name) {
-    const value = draft.avatars.get(name);
-    const source = (value && (AVATAR_ID.test(value) ? AVATAR_LIBRARY.get(value) : value)) || window.MujianPortraits?.get(name);
+    const value = resolvedAvatar(name);
+    const source = value && (AVATAR_ID.test(value) ? AVATAR_LIBRARY.get(value) : value);
+    const initial = [...name][0] || "?";
     if (!source) {
-      button.textContent = [...name][0] || "?";
+      button.textContent = initial;
       return;
     }
     const image = node("img", "chat-avatar-image");
-    image.src = source;
     image.alt = "";
     image.draggable = false;
     image.decoding = "async";
+    image.addEventListener("error", () => {
+      if (image.parentNode === button) button.textContent = initial;
+    }, { once: true });
     button.replaceChildren(image);
+    image.src = source;
   }
 
   function drawEvent(event, assets) {
@@ -864,7 +889,7 @@
     });
     avatarLibrarySpeaker.replaceChildren(...options);
     avatarLibrarySpeaker.value = current;
-    avatarLibraryView?.setSelected(draft.avatars.get(current));
+    avatarLibraryView?.setSelected(resolvedAvatar(current));
   }
 
   function drawGallery() {
@@ -892,7 +917,7 @@
     if (choosingAvatars) {
       updateAvatarSpeakers();
       avatarLibraryView = window.MujianAvatarPicker?.mount(gallery, {
-        selected: draft.avatars.get(avatarLibrarySpeaker.value),
+        selected: resolvedAvatar(avatarLibrarySpeaker.value),
         onSelect: (assetId) => setCharacterAvatar(avatarLibrarySpeaker.value, assetId),
       });
       return;
@@ -1228,12 +1253,12 @@
     const speaker = button.dataset.character;
     const openedDraft = draft;
     window.MujianAvatarPicker?.open({
-      speaker, selected: draft.avatars.get(speaker),
+      speaker, selected: resolvedAvatar(speaker),
       onSelect: (assetId) => { if (draft === openedDraft) setCharacterAvatar(speaker, assetId); },
     });
   });
   avatarLibrarySpeaker.addEventListener("change", () => {
-    avatarLibraryView?.setSelected(draft.avatars.get(avatarLibrarySpeaker.value));
+    avatarLibraryView?.setSelected(resolvedAvatar(avatarLibrarySpeaker.value));
   });
   phoneThemeToggle.addEventListener("click", () => {
     draft.phoneTheme = draft.phoneTheme === "day" ? "night" : "day";
