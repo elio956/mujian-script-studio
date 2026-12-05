@@ -162,6 +162,12 @@
   let gutterMirror;
   let gutterWidth = 0;
   let gutterEntryLine;
+  const phoneSurfaces = window.MujianPhoneSurfaces.create(phoneScreen, {
+    avatar: avatarIdentity,
+    drawRow: (event, assets) => drawEvent(event, assets, false),
+    clock: () => phoneTime.textContent,
+    wallpaper: () => draft.wallpaper,
+  });
 
   function node(tag, className, content) {
     const result = document.createElement(tag);
@@ -484,7 +490,7 @@
       }
       if (type === "time" || MEDIA_GROUPS[type]?.loop) continue;
       const readLength = event.emojiParts?.reduce((sum, part) => sum + (part.emoji ? 1 : [...part.text].length), 0) ?? [...text].length;
-      event.duration = type === "message" ? Math.min(5.8, 1.2 + readLength * 0.083)
+      event.duration = type === "message" || type === "privateMessage" ? Math.min(5.8, 1.2 + readLength * 0.083)
         : type === "system" ? Math.min(4.6, 1.1 + [...text].length * 0.07) : CHAT_ASSET_HOLD;
       next += event.duration;
     }
@@ -523,7 +529,7 @@
 
     function add(type, text, speaker = "我", mediaAsset = null, appearance = "", expression) {
       const event = { type, text, speaker, media: mediaAsset };
-      const isMessage = type === "message";
+      const isMessage = type === "message" || type === "privateMessage";
       const parts = expression ? [{ text: emojiComposer.symbol(expression), emoji: expression }]
         : isMessage ? emojiComposer.split(text, emojiLookup) : [];
       if (parts.some(part => part.emoji)) {
@@ -604,6 +610,15 @@
           }
         } else if (verb === "时间分隔") {
           if (value) add("timestamp", value);
+        } else if (verb === "私信") {
+          const direct = value.match(/^([^:：]{1,48})[:：]\s*(.+)$/);
+          const sender = direct?.[1].trim();
+          const text = direct?.[2].trim();
+          if (!sender || isOwn(sender) || !text) {
+            errors.push(`第 ${lineNumber} 行的私信请写成 [私信] 角色名：消息内容。`);
+          } else {
+            add("privateMessage", emojiComposer.expressionSequence(text, emojiLookup) ?? text, sender);
+          }
         } else if (verb === "系统" || verb === "通知") {
           if (value) add("system", value);
         } else if (verb === "表情") {
@@ -650,8 +665,11 @@
     }
     if (lines.length > MAX_LINES) errors.push(`预览会显示前 ${MAX_LINES} 行。`);
     const duration = scheduleScript(steps, clickedVideos);
-    return { group, sceneTime, events, audioEvents, views, lineEvents, assets, emojiList, emojiLookup, extraEmoji: [...extraEmoji.values()], errors,
-      characters: [...members], members: manualMemberCount ?? members.size, manualMemberCount, lines: lines.length,
+    const phoneHistory = window.MujianPhoneSurfaces.history(events, sceneTime, characterName, isOwn);
+    const avatarCharacters = [...new Set([...members, ...events
+      .filter(event => event.type === "privateMessage").map(event => event.speaker)])];
+    return { group, sceneTime, events, audioEvents, views, lineEvents, assets, phoneHistory, emojiList, emojiLookup, extraEmoji: [...extraEmoji.values()], errors,
+      characters: [...members], avatarCharacters, members: manualMemberCount ?? members.size, manualMemberCount, lines: lines.length,
       duration: events.length ? duration : 0 };
   }
 
@@ -670,12 +688,16 @@
     return defaultAvatarId(name);
   }
 
-  function drawAvatar(button, name) {
+  function avatarIdentity(name) {
     const value = resolvedAvatar(name);
-    const source = value && (AVATAR_ID.test(value) ? AVATAR_LIBRARY.get(value) : value);
-    const initial = [...name][0] || "?";
-    if (!source) {
-      button.textContent = initial;
+    const src = value && (AVATAR_ID.test(value) ? AVATAR_LIBRARY.get(value) : value);
+    return { src, label: [...name][0] || "?" };
+  }
+
+  function drawAvatar(button, name) {
+    const { src, label } = avatarIdentity(name);
+    if (!src) {
+      button.textContent = label;
       return;
     }
     const image = node("img", "chat-avatar-image");
@@ -683,13 +705,13 @@
     image.draggable = false;
     image.decoding = "async";
     image.addEventListener("error", () => {
-      if (image.parentNode === button) button.textContent = initial;
+      if (image.parentNode === button) button.textContent = label;
     }, { once: true });
     button.replaceChildren(image);
-    image.src = source;
+    image.src = src;
   }
 
-  function drawEvent(event, assets) {
+  function drawEvent(event, assets, trackAttachment = true) {
     if (event.type === "system" || event.type === "timestamp") {
       return chatRenderer.renderCenter(event.text, event.type);
     }
@@ -713,7 +735,7 @@
     drawAvatar(row.querySelector(".chat-avatar"), displayName);
     const attachment = row.querySelector("[data-chat-attachment]");
     if (attachment) {
-      attachmentButtons.set(event, attachment);
+      if (trackAttachment) attachmentButtons.set(event, attachment);
       attachmentForButton.set(attachment, event);
     }
     return row;
@@ -868,6 +890,7 @@
   function draw(follow = true, mediaSeek = false) {
     drawChat(follow);
     syncMediaViewer(mediaSeek, follow);
+    phoneSurfaces.update(timeline, time, renderedCount);
   }
 
   function drawChat(follow) {
@@ -906,7 +929,7 @@
     let storyTime = timeline.sceneTime;
     for (const [index, event] of timeline.events.slice(0, count).entries()) {
       if (event.type === "time") storyTime = event.text;
-      else if (event.type !== "viewMedia" && index >= (appendOnly ? renderedCount : 0) && (!Object.hasOwn(MEDIA_GROUPS, event.type) ||
+      else if (event.type !== "viewMedia" && event.type !== "privateMessage" && index >= (appendOnly ? renderedCount : 0) && (!Object.hasOwn(MEDIA_GROUPS, event.type) ||
           event.type === "voice" || event.type === "video")) fragment.append(drawEvent(event, timeline.assets));
     }
     if (!fragment.childNodes.length && !timeline.events.length) {
@@ -1363,11 +1386,13 @@
     } else {
       messages.style.removeProperty("--chat-wallpaper-image");
     }
+    phoneSurfaces.refresh();
   }
 
   function applyPhoneTheme() {
     phoneScreen.dataset.phoneTheme = draft.phoneTheme;
     phoneThemeToggle.setAttribute("aria-pressed", String(draft.phoneTheme === "night"));
+    phoneSurfaces.refresh();
   }
 
   function selectWallpaper(selected) {
@@ -1395,9 +1420,10 @@
   function setCharacterAvatar(speaker, assetId) {
     if (!speaker || !AVATAR_LIBRARY.has(assetId)) return;
     draft.avatars.set(speaker, assetId);
-    for (const button of messages.querySelectorAll(".chat-avatar")) {
+    for (const button of phoneScreen.querySelectorAll(".chat-avatar")) {
       if (button.dataset.character === speaker) drawAvatar(button, speaker);
     }
+    phoneSurfaces.refresh();
     if (avatarLibrarySpeaker.value === speaker) avatarLibraryView?.setSelected(assetId);
     queueSave();
     flush();
@@ -1405,7 +1431,7 @@
 
   function updateAvatarSpeakers() {
     const previous = avatarLibrarySpeaker.value;
-    const names = [...new Set(["我", ...(timeline?.characters ?? [])])];
+    const names = [...new Set(["我", ...(timeline?.avatarCharacters ?? [])])];
     const current = names.includes(previous) ? previous : names[0];
     const options = names.map((name) => {
       const option = node("option", "", name);
@@ -1806,7 +1832,8 @@
     finishCountEdit(event.key === "Enter", true);
   });
   groupCountInput.addEventListener("blur", () => finishCountEdit(true));
-  messages.addEventListener("click", (event) => {
+  phoneScreen.addEventListener("click", (event) => {
+    if (!event.target.closest("#chat-messages, .phone-quick-chat-log")) return;
     const attachment = attachmentForButton.get(event.target.closest("[data-chat-attachment]"));
     if (attachment) {
       setPlaying(false);

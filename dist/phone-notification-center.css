@@ -1,0 +1,261 @@
+.phone-screen .phone-notification-center {
+  --notice-haze: #567b70;
+  --notice-sky: #203238;
+  --notice-shadow: #111a21;
+  --notice-edge: #e2ffe544;
+  --notice-faint: #d0dfd8;
+  --notice-sheet: #1b2a2ce0;
+  position: absolute;
+  z-index: 9;
+  inset: 0;
+  display: grid;
+  grid-template-rows: 41% minmax(0, 1fr) auto;
+  isolation: isolate;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 75% 34%, var(--notice-haze), transparent 48%),
+    linear-gradient(166deg, var(--notice-sky), transparent 58%),
+    linear-gradient(150deg, #385450, var(--notice-shadow) 75%);
+  color: #f6fbf8;
+  color-scheme: dark;
+}
+
+.phone-screen .phone-notification-center[data-wallpaper-tone="cool"] {
+  --notice-haze: #476887;
+  --notice-sky: #213149;
+  --notice-shadow: #111827;
+}
+
+.phone-screen .phone-notification-center[data-wallpaper-tone="warm"] {
+  --notice-haze: #806859;
+  --notice-sky: #493b44;
+  --notice-shadow: #241d24;
+}
+
+.phone-screen .phone-notification-center[hidden],
+.phone-screen .phone-notification-center [hidden] { display: none; }
+
+.phone-screen .phone-notification-center::before,
+.phone-screen .phone-notification-wallpaper {
+  position: absolute;
+  z-index: -2;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.phone-screen .phone-notification-center::before {
+  z-index: -1;
+  background: linear-gradient(180deg, #101b24a8, #0f23264d 39%, #111f248e 58%, #0a1219c4);
+  content: "";
+}
+
+.phone-screen .phone-notification-clock {
+  min-inline-size: 0;
+  padding: clamp(20px, 9cqh, 85px) 5% 0;
+  text-align: center;
+}
+
+.phone-screen .phone-notification-date {
+  margin: 0 0 .35em;
+  color: var(--notice-faint);
+  font-size: clamp(10px, 4.4cqi, 22px);
+  font-weight: 590;
+  line-height: 1.25;
+}
+
+.phone-screen .phone-notification-hour {
+  display: block;
+  color: #f3fff6;
+  font-family: Inter, system-ui, sans-serif;
+  font-size: clamp(32px, 23.7cqi, 13rem);
+  font-variant-numeric: tabular-nums;
+  font-weight: 710;
+  letter-spacing: -.062em;
+  line-height: .98;
+  text-shadow: 0 .03em .28em #0a161a91;
+}
+
+.phone-screen .phone-notification-feed {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-block-size: 0;
+  padding-inline: clamp(6px, 4.25cqi, 22px);
+}
+
+.phone-screen .phone-notification-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 1.5% clamp(4px, 2.25cqi, 12px);
+}
+
+.phone-screen .phone-notification-heading-text {
+  margin: 0;
+  color: inherit;
+  font-size: clamp(12px, 5.9cqi, 27px);
+  font-weight: 670;
+  line-height: 1.2;
+}
+
+.phone-screen .phone-notification-close {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  inline-size: clamp(20px, 8.5cqi, 42px);
+  aspect-ratio: 1;
+  padding: 0;
+  border: 1px solid var(--notice-edge);
+  border-radius: 36%;
+  background: #242f32b8;
+  color: #f6fbf8;
+}
+
+.phone-screen .phone-notification-close::before,
+.phone-screen .phone-notification-close::after {
+  grid-area: 1 / 1;
+  inline-size: 45%;
+  block-size: max(1px, .55cqi);
+  border-radius: 2px;
+  background: currentColor;
+  content: "";
+  rotate: 45deg;
+}
+
+.phone-screen .phone-notification-close::after { rotate: -45deg; }
+
+.phone-screen .phone-notification-list {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(4px, 2.15cqi, 11px);
+  min-block-size: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-block: 2px clamp(2px, 2cqi, 10px);
+  scrollbar-width: thin;
+  scrollbar-color: #e2fff551 transparent;
+}
+
+.phone-screen .phone-notification-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  flex: 0 0 auto;
+  align-items: center;
+  gap: clamp(5px, 3.2cqi, 17px);
+  padding: clamp(6px, 3.1cqi, 16px);
+  border: 1px solid var(--notice-edge);
+  border-radius: clamp(8px, 5.4cqi, 24px);
+  background: var(--notice-sheet);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  backdrop-filter: blur(10px);
+}
+
+.phone-screen .phone-notification-card:is(:hover, :active),
+.phone-screen .phone-notification-close:is(:hover, :active) { background: #354849ee; }
+
+.phone-screen .phone-notification-avatar {
+  position: relative;
+  display: grid;
+  place-items: center;
+  inline-size: clamp(18px, 11.6cqi, 56px);
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 29%;
+  background: #355b51;
+  color: #f7fff8;
+  font-size: clamp(10px, 5cqi, 25px);
+  font-weight: 650;
+}
+
+.phone-screen .phone-notification-avatar-photo {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
+.phone-screen .phone-notification-copy,
+.phone-screen .phone-notification-meta {
+  display: grid;
+  min-inline-size: 0;
+}
+
+.phone-screen .phone-notification-copy {
+  gap: .14em;
+  font-size: clamp(10px, 4.35cqi, 20px);
+  line-height: 1.31;
+}
+
+.phone-screen .phone-notification-meta {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: .5em;
+}
+
+.phone-screen .phone-notification-title {
+  overflow: hidden;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.phone-screen .phone-notification-time,
+.phone-screen .phone-notification-context {
+  color: var(--notice-faint);
+  font-size: .84em;
+}
+
+.phone-screen .phone-notification-context {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.phone-screen .phone-notification-preview {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.phone-screen .phone-notification-empty {
+  margin: clamp(7px, 4cqi, 20px) 0;
+  color: var(--notice-faint);
+  font-size: clamp(10px, 4.35cqi, 20px);
+  text-align: center;
+}
+
+.phone-screen .phone-notification-home {
+  display: grid;
+  place-items: center;
+  min-block-size: clamp(15px, 5.9cqh, 48px);
+  margin-inline: auto;
+  inline-size: 57%;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #effff8;
+  touch-action: none;
+}
+
+.phone-screen .phone-notification-home::before {
+  inline-size: 70%;
+  block-size: clamp(2px, .9cqi, 5px);
+  border-radius: 100px;
+  background: currentColor;
+  content: "";
+}
+
+.phone-screen :is(.phone-notification-card, .phone-notification-close, .phone-notification-home):focus-visible {
+  outline: 2px solid #affce4;
+  outline-offset: -2px;
+}

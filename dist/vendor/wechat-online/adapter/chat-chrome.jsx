@@ -28,7 +28,9 @@ export function ConversationHeader({ groupName = "群聊", memberCount = 0, unre
   return (
     <div className="phone-chat-head" data-wechat-online-component="group-conversation-header">
       <div className="phone-chat-head-start">
-        <Icon svg={backIcon} className="chat-back" glyph="back" />
+        <button type="button" className="chat-return" aria-label="返回消息列表" title="返回消息列表">
+          <Icon svg={backIcon} className="chat-back" glyph="back" />
+        </button>
         {unreadCount > 0 && <span className="phone-chat-unread">{unreadCount}</span>}
       </div>
       <div className="phone-room" data-member-label={memberLabel}>
