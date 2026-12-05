@@ -74,7 +74,6 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
 .battery { position: relative; display: block; width: 16px; height: 8px; padding: 1px; border: 1px solid currentColor; border-radius: 2px; }
 .battery::after { content: ''; position: absolute; width: 1px; height: 3px; background: currentColor; top: 1.5px; right: -2px; }
 .phone-chat-head { min-height: 42px; flex: 0 0 42px; display: grid; grid-template-columns: 18px minmax(0, 1fr) 18px; align-items: center; gap: 6px; text-align: center; padding: 3px 9px 5px; border-bottom: 1px solid #e0e4d7; background: #f9faf4; }
-.phone-chat-head #chat-group-meta:empty { display: none; }
 .chat-back { width: 7px; height: 7px; border: solid #394d3d; border-width: 0 0 1.5px 1.5px; transform: rotate(45deg); margin-left: 3px; }
 .chat-more { color: #3d5140; font-size: 1.05rem; letter-spacing: .07em; }
 .chat-messages { flex: 1; min-height: 0; overflow-y: auto; padding: 7px 8px 9px; scroll-padding: 4px; scrollbar-width: thin; scrollbar-color: #a9b9a8 #eef0e7; color: #25312a; }

@@ -93,6 +93,7 @@
   const groupName = get("chat-group-name");
   const groupInput = get("chat-group-input");
   const groupMeta = get("chat-group-meta");
+  const groupCountInput = get("chat-group-count-input");
   const groupRoom = groupName.parentElement;
   const phoneTime = get("phone-time");
   const lineNumbers = get("line-numbers");
@@ -131,6 +132,7 @@
   let audition;
   let timeline;
   let editingGroupDraft;
+  let editingCountDraft;
   let renderedTimeline;
   let renderedCount = -1;
   let renderedTyping = IDLE_TYPING;
@@ -350,6 +352,14 @@
     return isOwn(speaker) ? "我" : speaker;
   }
 
+  function parseMemberCount(value) {
+    const input = value.normalize("NFKC").trim();
+    if (!input || input === "自动") return null;
+    if (!/^\d+$/.test(input)) return undefined;
+    const count = Number(input);
+    return Number.isSafeInteger(count) ? count : undefined;
+  }
+
   function prepareTyping(text, start) {
     const characters = GRAPHEMES
       ? Array.from(GRAPHEMES.segment(text), part => part.segment)
@@ -430,6 +440,7 @@
     const extraEmoji = new Map();
     const lines = script.split(/\r\n|\r|\n/);
     let group = "未命名群聊";
+    let manualMemberCount = null;
     let sceneTime = "02:11";
     let next = 0.35;
     let playThrough = 0;
@@ -484,6 +495,10 @@
         const value = command[3].trim();
         if (verb === "群名") {
           group = value || group;
+        } else if (verb === "人数") {
+          const count = parseMemberCount(value);
+          if (count === undefined) errors.push(`第 ${index + 1} 行的人数请填写整数或「自动」。`);
+          else manualMemberCount = count;
         } else if (verb === "时间") {
           const match = value.match(/^(\d{1,2})[:：]([0-5]\d)$/);
           if (match && +match[1] < 24) {
@@ -545,7 +560,7 @@
     }
     if (lines.length > MAX_LINES) errors.push(`预览会显示前 ${MAX_LINES} 行。`);
     return { group, sceneTime, events, audioEvents, assets, emojiList, emojiLookup, extraEmoji: [...extraEmoji.values()], errors,
-      characters: [...members], members: members.size, lines: lines.length,
+      characters: [...members], members: manualMemberCount ?? members.size, manualMemberCount, lines: lines.length,
       duration: events.length ? Math.round((Math.max(next, playThrough) + 0.15) * 100) / 100 : 0 };
   }
 
@@ -745,9 +760,10 @@
       messages.scrollTop = follow || pinned ? messages.scrollHeight : previous;
       return;
     }
-    const memberLabel = timeline.members ? `（${timeline.members}人）` : "";
+    const memberLabel = `（${timeline.members}人）`;
     groupName.textContent = timeline.group;
     groupMeta.textContent = memberLabel;
+    groupMeta.setAttribute("aria-label", `修改群人数，当前 ${timeline.members} 人`);
     groupRoom.dataset.memberLabel = memberLabel;
     const appendOnly = renderedTimeline === timeline && renderedCount >= 0 && renderedCount <= count;
     if (!appendOnly) {
@@ -965,45 +981,47 @@
     lineNumbers.scrollTop = editor.scrollTop;
   }
 
-  function input(script = editor.value) {
+  function input(script = editor.value, keepPlayback = false) {
     if (script.length > MAX_SCRIPT) {
       script = script.slice(0, MAX_SCRIPT);
       editor.value = script;
     }
     draft.script = script;
     announcement = "";
-    applyScript(true, false);
+    const wasRunning = running;
+    applyScript(!keepPlayback, false, time);
+    if (keepPlayback && wasRunning && time < timeline.duration - 0.03) toggle();
     queueSave();
   }
 
-  function renameGroup(name) {
+  function writeGroupDirective(verb, value) {
     // Textareas normalize line endings, but an imported draft can retain them.
     const normalized = (text) => text.replace(/\r\n?/g, "\n");
     const script = normalized(draft.script) === editor.value ? draft.script : editor.value;
     const lines = script.split(/(\r\n|\r|\n)/);
     let offset = 0;
     let effective;
-    let empty;
+    let latest;
     for (let i = 0; i < lines.length && i / 2 < MAX_LINES; i += 2) {
       const raw = lines[i];
       const line = raw.trim();
       const command = line.match(SCRIPT_COMMAND);
-      if (command && (command[1] || command[2]).trim() === "群名") {
-        const oldName = command[3];
-        const index = oldName ? raw.length - raw.trimStart().length + line.length - oldName.length : raw.length;
-        const change = { start: offset + index, end: offset + index + oldName.length, prefix: raw.slice(0, index) };
-        if (oldName) effective = change;
-        else empty = change;
+      if (command && (command[1] || command[2]).trim() === verb) {
+        const old = command[3];
+        const index = old ? raw.length - raw.trimStart().length + line.length - old.length : raw.length;
+        latest = { start: offset + index, end: offset + index + old.length, prefix: raw.slice(0, index) };
+        if (old) effective = latest;
       }
       offset += raw.length + (lines[i + 1]?.length ?? 0);
     }
 
-    const change = effective ?? empty ?? { start: 0, end: 0, prefix: "[群名]" };
-    const needsColon = /^[:：]/.test(name) && !/[:：]\s*$/.test(change.prefix);
-    const separator = needsColon ? "： " : !effective && !/\s$/.test(change.prefix) ? " " : "";
-    const newDirective = !effective && !empty;
+    const existing = verb === "群名" ? effective ?? latest : latest;
+    const change = existing ?? { start: 0, end: 0, prefix: `[${verb}]` };
+    const needsColon = /^[:：]/.test(value) && !/[:：]\s*$/.test(change.prefix);
+    const separator = needsColon ? "： " : change.start === change.end && !/\s$/.test(change.prefix) ? " " : "";
+    const newDirective = !existing;
     const ending = newDirective && script ? (lines[1] ?? "\n") : "";
-    const replacement = (newDirective ? change.prefix : "") + separator + name + ending;
+    const replacement = (newDirective ? change.prefix : "") + separator + value + ending;
     const next = script.slice(0, change.start) + replacement + script.slice(change.end);
     if (next.length > MAX_SCRIPT) {
       announcement = "剧本已达到最大长度。";
@@ -1015,7 +1033,7 @@
     const scroll = editor.scrollTop;
     editor.setRangeText(normalized(replacement), start, end, "preserve");
     editor.scrollTop = scroll;
-    input(next);
+    input(next, verb === "人数");
   }
 
   function finishGroupEdit(commit, restoreFocus = false) {
@@ -1025,8 +1043,32 @@
     editingGroupDraft = undefined;
     groupInput.hidden = true;
     groupName.hidden = false;
-    if (commit && currentDraft && name && name !== timeline.group) renameGroup(name);
+    if (commit && currentDraft && name && name !== timeline.group) writeGroupDirective("群名", name);
     if (restoreFocus) groupName.focus({ preventScroll: true });
+  }
+
+  function finishCountEdit(commit, restoreFocus = false) {
+    if (groupCountInput.hidden) return;
+    const count = parseMemberCount(groupCountInput.value);
+    const canCommit = commit && editingCountDraft === draft;
+    const invalid = canCommit && count === undefined;
+    const validationText = "群人数请填写整数，留空恢复自动统计。";
+    if (invalid && restoreFocus) {
+      groupCountInput.setCustomValidity(validationText);
+      groupCountInput.reportValidity();
+      return;
+    }
+
+    editingCountDraft = undefined;
+    groupCountInput.hidden = true;
+    groupMeta.hidden = false;
+    if (invalid) {
+      announcement = validationText;
+      setWarning();
+    } else if (canCommit && count !== timeline.manualMemberCount) {
+      writeGroupDirective("人数", count === null ? "自动" : String(count));
+    }
+    if (restoreFocus) groupMeta.focus({ preventScroll: true });
   }
 
   function insertLine(value, mode = "line") {
@@ -1571,6 +1613,23 @@
     finishGroupEdit(event.key === "Enter", true);
   });
   groupInput.addEventListener("blur", () => finishGroupEdit(true));
+  groupMeta.addEventListener("click", () => {
+    editingCountDraft = draft;
+    groupCountInput.setCustomValidity("");
+    groupCountInput.value = timeline.manualMemberCount ?? "";
+    groupCountInput.placeholder = String(timeline.members);
+    groupMeta.hidden = true;
+    groupCountInput.hidden = false;
+    groupCountInput.focus({ preventScroll: true });
+    groupCountInput.select();
+  });
+  groupCountInput.addEventListener("input", () => groupCountInput.setCustomValidity(""));
+  groupCountInput.addEventListener("keydown", (event) => {
+    if (event.isComposing || event.keyCode === 229 || (event.key !== "Enter" && event.key !== "Escape")) return;
+    event.preventDefault();
+    finishCountEdit(event.key === "Enter", true);
+  });
+  groupCountInput.addEventListener("blur", () => finishCountEdit(true));
   messages.addEventListener("click", (event) => {
     const button = event.target.closest(".chat-avatar[data-character]");
     if (!button) return;
@@ -1685,7 +1744,7 @@
   pasteMaterial.addEventListener("click", importClipboardStickers);
   window.MujianStickerCrop?.connect(cropSticker, (file) => addImages([file], "stickers"));
   window.addEventListener("paste", (event) => {
-    if (event.target === groupInput || (assetTab !== "emoji" && assetTab !== "stickers")) return;
+    if (event.target === groupInput || event.target === groupCountInput || (assetTab !== "emoji" && assetTab !== "stickers")) return;
     const clipboard = event.clipboardData;
     const files = Array.from(clipboard?.files ?? []).filter((file) => CLIPBOARD_IMAGE_FORMATS.includes(file.type));
     if (!files.length) {

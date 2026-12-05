@@ -202,7 +202,9 @@
   font-size: clamp(.85rem, 4.6cqi, 1.12rem);
 }
 .phone-screen .phone-room #chat-group-name,
-.phone-screen .phone-room #chat-group-input {
+.phone-screen .phone-room #chat-group-input,
+.phone-screen .phone-room #chat-group-meta,
+.phone-screen .phone-room #chat-group-count-input {
   min-inline-size: 0;
   margin: 0;
   border: 0;
@@ -222,27 +224,41 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.phone-screen .phone-room #chat-group-name:hover {
+.phone-screen .phone-room :is(#chat-group-name, #chat-group-meta):hover {
   text-decoration: underline dotted var(--phone-highlight);
   text-underline-offset: 3px;
 }
-.phone-screen .phone-room #chat-group-name:focus-visible { outline-color: var(--phone-highlight); }
-.phone-screen .phone-room #chat-group-input {
-  flex: 1 1 0;
+.phone-screen .phone-room :is(#chat-group-name, #chat-group-meta):focus-visible { outline-color: var(--phone-highlight); }
+.phone-screen .phone-room :is(#chat-group-input, #chat-group-count-input) {
   padding: 2px 4px;
   background: var(--phone-field);
   outline: 1px solid var(--phone-highlight);
   outline-offset: 0;
 }
+.phone-screen .phone-room #chat-group-input { flex: 1 1 0; }
+.phone-screen .phone-room #chat-group-count-input {
+  flex: 0 1 6ch;
+  inline-size: 6ch;
+  max-inline-size: 42%;
+}
 .phone-screen .phone-room::before,
 .phone-screen .phone-room #chat-group-meta {
   flex: none;
+  min-inline-size: 0;
+  max-inline-size: 42%;
   margin: 0;
+  overflow: hidden;
   color: var(--phone-muted);
   font-size: inherit;
   font-weight: 550;
   line-height: 1.15;
   white-space: nowrap;
+}
+.phone-screen .phone-room #chat-group-meta {
+  padding: 0;
+  background: transparent;
+  text-overflow: ellipsis;
+  cursor: pointer;
 }
 .phone-screen .phone-room[data-member-label]:not([data-member-label=''])::before {
   /* Match the count on the left so the group name stays at the center. */

@@ -23,8 +23,8 @@ function Icon({ svg, tag: Tag = "span", className, glyph }) {
   );
 }
 
-export function ConversationHeader({ groupName = "群聊", memberCount, unreadCount = 0 }) {
-  const memberLabel = memberCount == null ? "" : `（${memberCount}人）`;
+export function ConversationHeader({ groupName = "群聊", memberCount = 0, unreadCount = 0 }) {
+  const memberLabel = `（${memberCount}人）`;
   return (
     <div className="phone-chat-head" data-wechat-online-component="group-conversation-header">
       <div className="phone-chat-head-start">
@@ -41,7 +41,16 @@ export function ConversationHeader({ groupName = "群聊", memberCount, unreadCo
           enterKeyHint="done"
           hidden
         />
-        <span id="chat-group-meta">{memberLabel}</span>
+        <button type="button" id="chat-group-meta" title="修改群人数，留空恢复自动统计">{memberLabel}</button>
+        <input
+          type="text"
+          id="chat-group-count-input"
+          aria-label="群人数，留空恢复自动统计"
+          inputMode="numeric"
+          autoComplete="off"
+          enterKeyHint="done"
+          hidden
+        />
       </div>
       <div className="phone-chat-head-end">
         <Icon svg={moreIcon} className="chat-more" glyph="more" />

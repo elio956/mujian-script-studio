@@ -17,6 +17,7 @@
 .phone-screen .phone-room #chat-group-name,
 .phone-screen .phone-room #chat-group-input,
 .phone-screen .phone-room #chat-group-meta,
+.phone-screen .phone-room #chat-group-count-input,
 .phone-screen .phone-room::before {
   font-weight: 500;
   letter-spacing: 0;
