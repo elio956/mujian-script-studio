@@ -158,11 +158,9 @@
 
 .phone-screen[data-emoji-phase]:has(#phone-typing-text:not(:empty)) .phone-field-value {
   display: block;
-  inline-size: 100%;
   align-self: center;
   max-block-size: 2.55em;
   overflow: hidden;
-  text-align: start;
 }
 
 .phone-screen[data-emoji-phase]:has(#phone-typing-text:not(:empty)) .phone-field {

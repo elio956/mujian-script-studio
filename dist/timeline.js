@@ -98,7 +98,10 @@
 
   function clipLabel(event, assets) {
     if (event.type === "message") return event.speaker + " · " + (event.caption || event.text);
-    if (event.type === "privateMessage") return "私信 · " + event.speaker + " · " + (event.caption || event.text);
+    if (event.type === "privateMessage") {
+      const direction = event.recipient ? "私信回复 · " + event.recipient : "私信 · " + event.speaker;
+      return direction + " · " + (event.caption || event.text);
+    }
     if (event.type === "time") return "时钟 " + event.text;
     if (event.type === "timestamp") return "时间分隔 " + event.text;
     if (event.type === "system") return event.text;

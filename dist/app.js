@@ -610,14 +610,16 @@
           }
         } else if (verb === "时间分隔") {
           if (value) add("timestamp", value);
-        } else if (verb === "私信") {
+        } else if (verb === "私信" || verb === "私信回复") {
           const direct = value.match(/^([^:：]{1,48})[:：]\s*(.+)$/);
-          const sender = direct?.[1].trim();
+          const contact = direct?.[1].trim();
           const text = direct?.[2].trim();
-          if (!sender || isOwn(sender) || !text) {
-            errors.push(`第 ${lineNumber} 行的私信请写成 [私信] 角色名：消息内容。`);
+          const reply = verb === "私信回复";
+          if (!contact || isOwn(contact) || !text) {
+            errors.push(`第 ${lineNumber} 行的${verb}请写成 [${verb}] ${reply ? "收件人：回复内容" : "角色名：消息内容"}。`);
           } else {
-            add("privateMessage", emojiComposer.expressionSequence(text, emojiLookup) ?? text, sender);
+            const event = add("privateMessage", emojiComposer.expressionSequence(text, emojiLookup) ?? text, reply ? "我" : contact);
+            if (reply) event.recipient = contact;
           }
         } else if (verb === "系统" || verb === "通知") {
           if (value) add("system", value);
@@ -667,7 +669,7 @@
     const duration = scheduleScript(steps, clickedVideos);
     const phoneHistory = window.MujianPhoneSurfaces.history(events, sceneTime, characterName, isOwn);
     const avatarCharacters = [...new Set([...members, ...events
-      .filter(event => event.type === "privateMessage").map(event => event.speaker)])];
+      .filter(event => event.type === "privateMessage").map(event => event.recipient ?? event.speaker)])];
     return { group, sceneTime, events, audioEvents, views, lineEvents, assets, phoneHistory, emojiList, emojiLookup, extraEmoji: [...extraEmoji.values()], errors,
       characters: [...members], avatarCharacters, members: manualMemberCount ?? members.size, manualMemberCount, lines: lines.length,
       duration: events.length ? duration : 0 };

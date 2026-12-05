@@ -12,6 +12,8 @@
 }
 
 .phone-screen .chat-return {
+  position: relative;
+  z-index: 1;
   display: inline-grid;
   place-items: center;
   padding: 0;

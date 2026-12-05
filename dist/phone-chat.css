@@ -409,7 +409,8 @@
 }
 .phone-screen .phone-field {
   display: grid;
-  place-items: center;
+  align-items: center;
+  justify-items: stretch;
   min-width: 0;
   background: var(--phone-field);
   border-color: var(--phone-line);
@@ -418,7 +419,12 @@
 }
 .phone-screen .phone-field-placeholder,
 .phone-screen #phone-typing-text { margin: 0; }
-.phone-screen .phone-field-value { display: none; }
+.phone-screen .phone-field-value {
+  display: none;
+  inline-size: 100%;
+  min-inline-size: 0;
+  text-align: left;
+}
 .phone-screen:has(.phone-typing-keyboard:not([hidden])) .phone-field {
   display: block;
   height: auto;
@@ -436,7 +442,6 @@
   flex-direction: column;
   justify-content: flex-end;
   overflow: hidden;
-  text-align: start;
 }
 .phone-screen #phone-typing-text {
   flex: none;

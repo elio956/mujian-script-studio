@@ -36,8 +36,9 @@
       if (event.type === "time") clock = event.text;
       if (!MESSAGE_TYPES.has(event.type)) continue;
       const sender = characterName(event.speaker);
-      const id = event.type === "privateMessage" ? `private:${sender}` : GROUP;
-      if (!rooms.has(id)) rooms.set(id, { records: [], incoming: [], sender });
+      const contact = event.recipient ?? sender;
+      const id = event.type === "privateMessage" ? `private:${contact}` : GROUP;
+      if (!rooms.has(id)) rooms.set(id, { records: [], incoming: [], sender: contact });
       const room = rooms.get(id);
       const record = { id, event, sender, time: clock, preview: preview(event) };
       room.records.push(record);
@@ -260,7 +261,7 @@
         const unread = Math.max(0, bounds(room, "incoming") - (read.get(id) ?? 0));
         conversations.push({
           id, title: room.sender || model.group,
-          preview: recent ? (room.sender ? recent.preview : `${recent.sender}：${recent.preview}`) : "",
+          preview: recent ? (room.sender && !recent.event.recipient ? recent.preview : `${recent.sender}：${recent.preview}`) : "",
           time: recent?.time || "", unread, at: recent?.event.at ?? -1,
           avatars: (room.sender ? [room.sender] : model.characters.slice(0, 4)).map(avatar),
         });

@@ -162,36 +162,50 @@
           <h2 id="editor-title"><span class="heading-icon icon-script" aria-hidden="true"></span> 剧本编辑</h2>
           <span class="editor-format">群聊脚本</span>
         </header>
-        <div class="editor-toolbar" aria-label="插入剧本元素">
-          <button type="button" class="tool-button" data-insert="message"><span aria-hidden="true" class="tool-icon tool-message"></span>对白</button>
-          <button type="button" class="tool-button" data-insert="notification"><span aria-hidden="true" class="tool-icon tool-notice"></span>系统消息</button>
-          <button type="button" class="tool-button" data-insert="pause"><span aria-hidden="true" class="tool-icon tool-pause"></span>停顿</button>
+        <div class="editor-toolbar">
+          <div class="editor-tools" role="group" aria-label="插入剧本元素">
+            <button type="button" class="tool-button" data-insert="message"><span aria-hidden="true" class="tool-icon tool-message"></span>对白</button>
+            <button type="button" class="tool-button" data-insert="notification"><span aria-hidden="true" class="tool-icon tool-notice"></span>系统消息</button>
+            <button type="button" class="tool-button" data-insert="pause"><span aria-hidden="true" class="tool-icon tool-pause"></span>停顿</button>
+          </div>
+          <details id="syntax-help" class="syntax-help">
+            <summary class="tool-button" id="script-format-label"><span class="help-icon" aria-hidden="true">?</span> 剧本格式</summary>
+            <div class="help-popover" role="region" aria-label="剧本格式示例" tabindex="0">
+              <section class="help-group">
+                <h3>群聊对白</h3>
+                <p><code>何川：我还在站台。</code> 在左侧显示何川的消息。<code>我：在原地等我。</code> 在右侧显示我的消息，回放时演出打字和发送。</p>
+                <p>一行写一条事件。按 Enter 换行并选择发送人，按 Shift + Enter 直接换行。点击左侧行号可定位到对应画面。</p>
+              </section>
+              <section class="help-group">
+                <h3>群信息与节奏</h3>
+                <p><code>[群名] 夜班调度群</code> 设置群名。<code>[人数] 12</code> 指定群总人数，<code>[人数] 自动</code> 恢复按发言角色统计。</p>
+                <p><code>[时间] 02:11</code> 设置手机状态栏时间。<code>[时间分隔] 昨天 22:13</code> 在群聊中插入时间分隔。</p>
+                <p><code>[系统] 监控离线</code> 或 <code>[通知] 监控离线</code> 在群内显示系统提示。<code>[停顿] 2.50</code> 留出 2.5 秒。</p>
+              </section>
+              <section class="help-group">
+                <h3>私信</h3>
+                <p><code>[私信] 何川：在吗？</code> 表示何川发来私信。点手机顶部横幅可打开对应私信。</p>
+                <p><code>[私信回复] 何川：我在。</code> 表示我回复何川。冒号前填收件人，回复显示在与何川的私信右侧。收发内容都留在这段私信里。</p>
+              </section>
+              <section class="help-group">
+                <h3>附件与查看动作</h3>
+                <p>先写一行角色名，如 <code>何川：</code>，再另起一行写附件。图片用 <code>[图片] stock-platform-still</code>，视频用 <code>[视频] stock-station-cctv</code>，语音用 <code>[语音] stock-radio-platform</code>，表情包用 <code>[表情包] stock-sticker-radio-ok</code>。也可以从素材库插入。</p>
+                <p><code>&lt;action:click&gt;何川：[图片] stock-platform-still</code> 点开何川已经发送的这张图片。查看视频时使用 <code>[视频]</code> 和对应素材 ID。下一行写 <code>[停顿] 2.50</code>，查看 2.5 秒后回到群聊。</p>
+              </section>
+              <section class="help-group">
+                <h3>表情与声音</h3>
+                <p><code>[表情] 微笑 [表情] 流泪</code> 把两个小表情发在同一条消息里。也可以写进对白，如 <code>我：收到[表情:微笑]</code>。</p>
+                <p><code>[音乐] stock-cold-bed</code> 播放背景音乐，<code>[环境声] stock-station-fan</code> 播放环境声，<code>[音效] stock-new-message</code> 播放提示音。用 <code>[音乐] 停止</code> 或 <code>[环境声] 停止</code> 结束对应的循环。</p>
+              </section>
+            </div>
+          </details>
         </div>
         <div class="editor-area">
           <div id="line-numbers" class="line-numbers" role="group" aria-label="按剧本行号定位时间轴"><span class="line-number">1</span></div>
-          <textarea id="script-input" spellcheck="false" aria-labelledby="editor-title" aria-describedby="syntax-help" wrap="soft" placeholder="[群名] 夜班调度群&#10;[时间] 02:11&#10;我：有人在站台吗？"></textarea>
+          <textarea id="script-input" spellcheck="false" aria-labelledby="editor-title" aria-describedby="script-format-label" wrap="soft" placeholder="[群名] 夜班调度群&#10;[时间] 02:11&#10;我：有人在站台吗？"></textarea>
         </div>
         <div id="script-warning" class="script-warning" role="status" hidden></div>
         <div class="editor-foot">
-          <details id="syntax-help" class="syntax-help">
-            <summary><span class="help-icon" aria-hidden="true">?</span> 编写格式</summary>
-            <div class="help-popover">
-              <strong>一行写一条事件</strong>
-            <p>按 Enter 换行后选择发送人，Shift + Enter 直接换行。</p>
-              <p>点击左侧行号可定位对应的时间轴和手机画面。</p>
-              <p><code>许棠：我还在站台。</code> 显示为左侧对白。</p>
-              <p><code>我：在原地等我。</code> 显示为右侧对白。</p>
-              <p><code>[群名] 夜班调度群</code> 与 <code>[时间] 02:11</code> 设置手机界面。</p>
-              <p>点击手机群名右侧的人数，或在剧本中写 <code>[人数] 12</code>，即可指定群里的总人数。清空人数并回车，或写 <code>[人数] 自动</code>，会恢复按发言角色统计。</p>
-              <p><code>[时间分隔] 昨天 22:13</code> 在聊天中插入一行时间。</p>
-              <p><code>[系统] 监控离线</code> 插入提示，<code>[停顿] 2</code> 留出两秒。</p>
-              <p><code>[私信] 何川：在吗？</code> 让角色发来一条私信。点击手机顶部横幅打开小窗，下拉状态栏查看已收到的消息。</p>
-              <p>点击素材库卡片插入剧本，也可以直接点击手机中的图片或视频打开预览。</p>
-              <p><code>&lt;action:click&gt;何川：[图片] stock-platform-still</code> 点开何川此前发送的这张图。视频同样可以用 <code>[视频]</code> 点开。下一行用 <code>[停顿] 2.50</code> 决定查看时长，结束后回到群聊。</p>
-              <p><code>[音乐] 停止</code> 或 <code>[环境声] 停止</code> 结束循环铺底。</p>
-              <p>从「素材库 → 表情」插入小表情。<code>[表情] 微笑 [表情] 流泪</code> 会发在同一条消息里，正文中可写 <code>我：收到[表情:微笑]</code>。</p>
-            </div>
-          </details>
           <span id="line-count">1 行</span>
         </div>
       </section>

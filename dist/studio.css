@@ -124,7 +124,16 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
 
 .editor-panel { display: flex; flex-direction: column; min-width: 0; min-height: 650px; }
 .editor-head { border-bottom: 1px solid var(--line); }
-.editor-toolbar { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; padding: 10px 13px; background: #f9faf4; border-bottom: 1px solid var(--line); }
+.editor-toolbar {
+  --editor-tool-block-pad: 10px;
+  --editor-tool-inline-pad: 13px;
+  position: relative;
+  flex: none;
+  padding: var(--editor-tool-block-pad) var(--editor-tool-inline-pad);
+  border-bottom: 1px solid var(--line);
+  background: #f9faf4;
+}
+.editor-tools { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; padding-inline-end: 6.5rem; }
 .tool-button { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; min-height: 30px; border: 1px solid #e2e8da; background: #f0f3eb; color: #49604a; border-radius: 6px; font-size: .81rem; font-weight: 650; }
 .tool-button:hover { background: #e6efde; border-color: #cddac7; }
 .tool-icon { display: block; width: 11px; height: 9px; color: #59785a; position: relative; }
@@ -144,15 +153,39 @@ button.line-number:focus-visible { outline: 1px solid currentColor; outline-offs
 #script-input::placeholder { color: #657366; opacity: 1; }
 #script-input::selection { background: #dceccb; }
 .script-warning { padding: 7px 12px; border-top: 1px solid #efdcc3; background: #fcf3e3; color: #72562c; font-size: .83rem; line-height: 1.35; overflow-wrap: anywhere; }
-.editor-foot { min-height: 47px; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 5px 14px; border-top: 1px solid var(--line); border-radius: 0 0 15px 15px; color: #546456; font-size: .83rem; background: #f9faf4; }
-.syntax-help { position: relative; }
-.syntax-help summary { display: flex; align-items: center; gap: 6px; cursor: pointer; list-style: none; font-weight: 650; color: #446447; }
+.editor-foot { min-height: 47px; display: flex; justify-content: flex-end; align-items: center; padding: 5px 14px; border-top: 1px solid var(--line); border-radius: 0 0 15px 15px; color: #546456; font-size: .83rem; background: #f9faf4; }
+.syntax-help summary {
+  position: absolute;
+  inset-block-start: var(--editor-tool-block-pad);
+  inset-inline-end: var(--editor-tool-inline-pad);
+  cursor: pointer;
+  list-style: none;
+  white-space: nowrap;
+}
 .syntax-help summary::-webkit-details-marker { display: none; }
+.syntax-help[open] summary { border-color: var(--focus); }
 .help-icon { display: inline-grid; place-items: center; width: 15px; height: 15px; border: 1px solid currentColor; border-radius: 50%; font-size: .64rem; }
-.help-popover { position: absolute; width: min(344px, calc(100vw - 53px)); bottom: 28px; left: -6px; z-index: 3; background: #fff; border: 1px solid #d7dfd4; border-radius: 9px; padding: 13px; box-shadow: 0 10px 28px #2c443025; line-height: 1.5; }
-.help-popover strong { color: var(--ink); }
-.help-popover p { margin: 6px 0 0; }
-.help-popover code { background: #edf2e8; color: #37583b; padding: 1px 3px; border-radius: 3px; font: .79rem var(--mono); }
+.help-popover {
+  max-block-size: clamp(7rem, calc(var(--workspace-height, 480px) * .34), 18rem);
+  margin-block-start: 8px;
+  padding: 10px 12px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid #d7dfd4;
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink);
+  font-size: .9rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+}
+.syntax-help .help-popover { box-shadow: none; }
+.help-popover:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.help-group + .help-group { margin-block-start: 9px; padding-block-start: 8px; border-top: 1px solid var(--line); }
+.help-group h3 { margin: 0; font-size: .92rem; font-weight: 700; line-height: 1.35; }
+.help-group p { margin: 4px 0 0; }
+.help-popover code { background: #edf2e8; color: #37583b; padding: 1px 3px; border-radius: 3px; font: .84rem var(--mono); }
 @media (max-width: 1050px) {
   .topbar-inner, .studio { padding-inline: 24px; }
   .asset-grid { grid-template-columns: repeat(6, minmax(55px, 1fr)); }
@@ -207,7 +240,7 @@ button.line-number:focus-visible { outline: 1px solid currentColor; outline-offs
   .asset-visual { min-height: 42px; font-size: 1.43rem; }
   .asset-visual img { height: 41px; }
   .editor-panel { min-height: clamp(544px, calc(100dvh - 157px), 724px); }
-  .editor-toolbar { padding-block: 7px; }
+  .editor-toolbar { --editor-tool-block-pad: 7px; }
   .editor-foot { min-height: 39px; }
 }
 @media (min-width: 721px) and (max-height: 790px) {
