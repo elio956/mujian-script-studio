@@ -416,6 +416,22 @@
     seek((event.clientX - bounds.left) / bounds.width * duration);
   });
 
+  play?.setAttribute("aria-keyshortcuts", "Space");
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== " " || event.defaultPrevented || event.isComposing ||
+        event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+        !play || play.matches(":disabled, [aria-disabled='true']") || play.closest("[inert]") ||
+        document.querySelector("dialog[open]")) return;
+
+    const target = event.composedPath().find((item) => item instanceof Element);
+    if (target?.isContentEditable ||
+        target?.closest("input, textarea, select, button:not(.timeline-clip), a[href], summary, audio[controls], video[controls], " +
+          "[role='button'], [role='slider'], [role='menuitem'], [role='dialog']")) return;
+
+    event.preventDefault();
+    if (!event.repeat) play.click();
+  });
+
   new ResizeObserver(drawRuler).observe(scroll);
   window.MujianTimeline = { update, setTime, eventSeekTime, seek };
 })();

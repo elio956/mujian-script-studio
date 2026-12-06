@@ -15,6 +15,20 @@ window.STUDIO_CURATED_AUDIO = [
     "originalFile": "click_004.ogg"
   },
   {
+    "id": "stock-ios-message-sent",
+    "category": "sfx",
+    "name": "iOS 原声参考 05 发送消息",
+    "src": "./media/audio-library/ios-message-sent.wav",
+    "duration": 0.494059,
+    "icon": "◉",
+    "description": "手机发出消息时的 iOS 原声参考。",
+    "author": "Apple Inc.",
+    "license": "Apple Inc. 版权所有，个人学习参考",
+    "licenseUrl": "https://github.com/rob-paprocki/iOS-System-Sounds/blob/335171c0895f1147ca6aa222ce8caa65b60c2900/NOTICE.md#audio-files-apple-incs-copyright",
+    "sourceUrl": "https://github.com/rob-paprocki/iOS-System-Sounds/blob/335171c0895f1147ca6aa222ce8caa65b60c2900/Current/UI%20Sounds/iPhone/Sent%20Message.caf",
+    "originalFile": "Sent Message.caf"
+  },
+  {
     "id": "stock-dm-confirmation",
     "category": "sfx",
     "name": "私信提示",

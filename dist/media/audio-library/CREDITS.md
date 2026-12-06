@@ -1,6 +1,6 @@
 # 幕间素材库 · 音频来源与授权
 
-这些条目保留来源、作者和许可。站内文件转为 MP3，文件名按用途整理。原录音或音效的内容和时长随源文件版本保留，免提线路底噪额外使用带通和降电平处理。
+这些条目保留来源、作者和许可。站内音频主要为 MP3，文件名按用途整理。原录音或音效的内容和时长随源文件版本保留，免提线路底噪额外使用带通和降电平处理。
 
 - CC0 1.0 可复制、修改与商用。保留以下来源供查阅。 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
 - Oculus Audio Pack 01 由 Oculus VR, LLC 提供，采用 CC BY 4.0。使用这些声音发布作品时，附作者、来源和许可证链接，并说明转码、剪裁或调音等改变。 [上游署名说明](https://github.com/facebookincubator/Meta-open-sound/blob/main/corpora/oculus-audio-pack/ATTRIBUTION.md) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
@@ -76,3 +76,7 @@ Wyzowl 的 WAV、akx 的 WAV 和 dewdrop 中的水滴 WAV 已转为 MP3。deadro
 | 聊天轻弹提示 | deadrobotmusic | [Notification Sound 3](https://github.com/pingdotgg/t3code/blob/53d5d58190112ff2f26cf63884bc883f7edf0cb2/apps/web/src/assets/notification-input.mp3) · [原始来源](https://freesound.org/people/deadrobotmusic/sounds/750609/) · [授权说明](https://github.com/pingdotgg/t3code/blob/53d5d58190112ff2f26cf63884bc883f7edf0cb2/third-party-licenses.config.json#L46-L77) |
 | 聊天短弹提示 | deadrobotmusic | [Notification Sound 1](https://github.com/pingdotgg/t3code/blob/53d5d58190112ff2f26cf63884bc883f7edf0cb2/apps/web/src/assets/notification-completion.mp3) · [原始来源](https://freesound.org/people/deadrobotmusic/sounds/750607/) · [授权说明](https://github.com/pingdotgg/t3code/blob/53d5d58190112ff2f26cf63884bc883f7edf0cb2/third-party-licenses.config.json#L46-L77) |
 | 聊天提示（水滴） | Adam_N | [Water_drop_9.wav](https://github.com/Lelio88/dewdrop/blob/main/android/app/src/main/res/raw/drop.wav) · [原始来源](https://freesound.org/people/Adam_N/sounds/166325/) · [授权说明](https://github.com/Lelio88/dewdrop/blob/main/CREDITS.md) |
+
+## iOS 原声参考
+
+「iOS 原声参考 05 发送消息」用于个人学习和创作对照。音频版权归 Apple Inc.。归档仓库的 MIT 许可适用于归档工具和索引。站内 `ios-message-sent.wav` 与原有素材库 WAV 文件字节一致，取自 `Sent Message.caf` 的浏览器兼容版本。 [源文件](https://github.com/rob-paprocki/iOS-System-Sounds/blob/335171c0895f1147ca6aa222ce8caa65b60c2900/Current/UI%20Sounds/iPhone/Sent%20Message.caf) · [归档方版权说明](https://github.com/rob-paprocki/iOS-System-Sounds/blob/335171c0895f1147ca6aa222ce8caa65b60c2900/NOTICE.md#audio-files-apple-incs-copyright)

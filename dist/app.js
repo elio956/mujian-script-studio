@@ -119,6 +119,7 @@
   const phoneMusic = get("phone-music");
   const musicBars = [...phoneMusic.querySelectorAll(".phone-music-bars > i")];
   const musicSignal = window.MujianMusicSignal.create();
+  const typingAudio = window.MujianTypingAudio.create();
   const idleMusicLevels = [0.3, 0.5, 0.7, 0.48, 0.31];
   const lineNumbers = get("line-numbers");
   const lineCount = get("line-count");
@@ -212,6 +213,7 @@
   let time = 0;
   let animation = 0;
   let playbackStart = 0;
+  let playbackGeneration = 0;
   let gutterMirror;
   let gutterWidth = 0;
   let gutterEntryLine;
@@ -648,7 +650,7 @@
     return Number.isSafeInteger(count) ? count : undefined;
   }
 
-  function prepareTyping(text, start) {
+  function prepareTyping(text, start, keyboardOpen = false) {
     const characters = GRAPHEMES
       ? Array.from(GRAPHEMES.segment(text), part => part.segment)
       : Array.from(text);
@@ -671,16 +673,16 @@
       return { end: typingLength, textEnd, pinyin, keys };
     });
     const speed = Math.max(1, typingLength / MAX_TYPING_TIME) * draft.typingSpeed;
-    const inputAt = start + KEYBOARD_OPEN_TIME;
+    const inputAt = start + (keyboardOpen ? 0 : KEYBOARD_OPEN_TIME);
     const sendAt = inputAt + typingLength / speed + CHECK_MESSAGE_TIME;
     return { inputAt, sendAt, steps, speed };
   }
 
-  function prepareEmojiComposition(parts, start) {
+  function prepareEmojiComposition(parts, start, keyboardOpen) {
     const stages = [];
     let point = start;
     let prefix = "";
-    let sheet = "";
+    let sheet = keyboardOpen ? "keyboard" : "";
     let lastEmoji;
     function stage(kind, duration, details = {}) {
       const end = point + duration;
@@ -700,8 +702,8 @@
         sheet = "emoji";
         lastEmoji = part.emoji;
       } else {
-        const typing = prepareTyping(part.text, point);
-        stage("keyboard-opening", KEYBOARD_OPEN_TIME);
+        const typing = prepareTyping(part.text, point, sheet === "keyboard");
+        if (sheet !== "keyboard") stage("keyboard-opening", KEYBOARD_OPEN_TIME);
         stage("keyboard-typing", typing.sendAt - typing.inputAt - CHECK_MESSAGE_TIME, { typing, part });
         prefix += part.text;
         sheet = "keyboard";
@@ -711,6 +713,16 @@
     stage(`${sheet}-ready`, CHECK_MESSAGE_TIME, { emoji: lastEmoji });
     stage(`${sheet}-sending`, SEND_PRESS_TIME, { emoji: lastEmoji });
     return { stages, end: point, sheet, lastEmoji };
+  }
+
+  function appendKeySounds(cues, { steps, inputAt, speed }) {
+    let previousEnd = 0;
+    for (const { keys, end } of steps) {
+      for (const [index, key] of keys.entries()) {
+        if (typingKeys.has(key)) cues.push({ kind: "tap", at: inputAt + (previousEnd + index * KEYSTROKE_TIME) / speed });
+      }
+      previousEnd = end;
+    }
   }
 
   function holdRange(type, media) {
@@ -724,15 +736,20 @@
     let playThrough = 0;
     const loops = [];
     const activeLoops = new Map();
+    const compositions = [];
+    const typingCues = [];
+    let previousMessage;
     for (const event of steps) {
       event.at = next;
       if (event.type === "pause") {
+        previousMessage = undefined;
         next += event.duration;
         continue;
       }
 
       const { type, text, speaker, media } = event;
       if (type === "viewMedia") {
+        previousMessage = undefined;
         event.openAt = next + MEDIA_PRESS_TIME;
         const authoredHold = event.hold ?? (event.target.type === "video" ? event.target.media.duration : PHOTO_VIEW_HOLD);
         event.authoredHold = authoredHold;
@@ -745,16 +762,33 @@
         continue;
       }
 
-      if (event.emojiParts && isOwn(speaker)) {
+      if (isOwn(speaker) && (type === "message" || event.emojiParts)) {
+        const keyboardOpen = type === "message" && previousMessage &&
+          (previousMessage.typing || previousMessage.emojiComposition?.sheet === "keyboard");
+        if (keyboardOpen) previousMessage.keepKeyboard = true;
         event.typingStart = next;
-        event.emojiComposition = prepareEmojiComposition(event.emojiParts, next);
-        event.at = event.emojiComposition.end;
+        let sendAt;
+        if (event.emojiParts) {
+          event.emojiComposition = prepareEmojiComposition(event.emojiParts, next, keyboardOpen);
+          for (const stage of event.emojiComposition.stages) {
+            if (stage.typing) appendKeySounds(typingCues, stage.typing);
+          }
+          sendAt = event.emojiComposition.stages.at(-1).start;
+          event.at = event.emojiComposition.end;
+        } else {
+          event.typing = prepareTyping(text, next, keyboardOpen);
+          appendKeySounds(typingCues, event.typing);
+          sendAt = event.typing.sendAt;
+          event.at = sendAt + SEND_PRESS_TIME;
+        }
+        compositions.push(event);
+        typingCues.push({ kind: "send", at: sendAt });
+        const sendDuration = STOCK_MEDIA.get("stock-ios-message-sent")?.duration ?? 0;
+        playThrough = Math.max(playThrough, sendAt + sendDuration);
+        previousMessage = type === "message" ? event : undefined;
         next = event.at;
-      } else if (type === "message" && isOwn(speaker)) {
-        event.typingStart = next;
-        event.typing = prepareTyping(text, next);
-        event.at = event.typing.sendAt + SEND_PRESS_TIME;
-        next = event.at;
+      } else if (!MEDIA_GROUPS[type]?.loop && type !== "sfx") {
+        previousMessage = undefined;
       }
 
       if (MEDIA_GROUPS[type]?.loop) {
@@ -798,7 +832,7 @@
       const max = event.stopAt === undefined ? Math.min(MAX_LOOP_HOLD, Math.max(60, duration)) : available;
       if (max >= MIN_CLIP_HOLD) event.trim = { seconds: event.clipDuration, min: MIN_CLIP_HOLD, max };
     }
-    return duration;
+    return { duration, compositions, typingCues };
   }
 
   function attachmentKey(speaker, type, id) {
@@ -1006,7 +1040,7 @@
       }
     }
     if (lines.length > MAX_LINES) errors.push(`预览会显示前 ${MAX_LINES} 行。`);
-    const duration = events.length ? scheduleScript(steps, clickedVideos) : 0;
+    const schedule = events.length ? scheduleScript(steps, clickedVideos) : { duration: 0, compositions: [], typingCues: [] };
     if (openingTimeLine !== undefined) {
       const openingTime = { type: "time", text: sceneTime, at: 0, line: openingTimeLine };
       events.unshift(openingTime);
@@ -1020,7 +1054,7 @@
       .filter(event => event.type === "privateMessage").map(event => event.recipient ?? event.speaker)])];
     return { group, sceneTime, events, audioEvents, views, lineEvents, assets, phoneHistory, emojiList, emojiLookup, extraEmoji: [...extraEmoji.values()], errors,
       characters: [...members], avatarCharacters, members: manualMemberCount ?? members.size, manualMemberCount, lines: lines.length,
-      duration };
+      ...schedule };
   }
 
   function defaultAvatarId(name, library = draft.avatarLibrary) {
@@ -1227,12 +1261,12 @@
     });
   }
 
-  function typingStepIndex(steps, elapsed) {
+  function typingStepIndex(steps, elapsed, end = "end") {
     let first = 0;
     let last = steps.length;
     while (first < last) {
       const middle = (first + last) >>> 1;
-      if (steps[middle].end <= elapsed) first = middle + 1;
+      if (steps[middle][end] <= elapsed) first = middle + 1;
       else last = middle;
     }
     return first;
@@ -1290,6 +1324,9 @@
     if (manualEmoji) {
       return { ...IDLE_TYPING, emojiPhase: "manual", emojiProgress: 1, emoji: manualEmoji.at(-1),
         canSend: manualEmoji.length > 0, text: manualEmoji.map(emojiComposer.symbol).join("") };
+    }
+    if (sent?.keepKeyboard && time < pending.typingStart) {
+      return { ...IDLE_TYPING, phase: "settled", progress: 1 };
     }
     if (pending?.typing && time >= pending.typingStart) {
       const { inputAt, sendAt } = pending.typing;
@@ -1351,7 +1388,8 @@
     currentTime.textContent = clock(time);
     window.MujianTimeline?.setTime(time);
     const sameRows = renderedTimeline === timeline && renderedCount === count;
-    const typing = typingState(timeline.events[count], timeline.events[count - 1]);
+    const typingIndex = typingStepIndex(timeline.compositions, time, "at");
+    const typing = typingState(timeline.compositions[typingIndex], timeline.compositions[typingIndex - 1]);
     const composerResizes = typing.progress !== renderedTyping.progress || typing.text !== renderedTyping.text ||
       Boolean(typing.phase) !== Boolean(renderedTyping.phase) || typing.emojiProgress !== renderedTyping.emojiProgress;
     if (sameRows && !composerResizes) {
@@ -1498,6 +1536,7 @@
   function syncPlayback(seek = false) {
     if (!running) return;
     syncSound(seek);
+    typingAudio.sync(timeline.typingCues, time, seek);
     drawMusicIndicator();
   }
 
@@ -1505,6 +1544,7 @@
     if (!AUDIO_FILTERS.has(category) || !Number.isFinite(level) || level < 0 || level > 1 ||
         draft.audioLevels[category] === level) return;
     draft.audioLevels[category] = level;
+    if (category === "sfx") typingAudio.setVolume(level);
     if (audition?.asset.category === category) audition.element.volume = level;
     syncPlayback();
     queueSave();
@@ -1516,7 +1556,7 @@
     playButton.dataset.playing = String(state);
     playButton.setAttribute("aria-pressed", String(state));
     playButton.setAttribute("aria-label", state ? "暂停预览" : "播放预览");
-    playButton.title = state ? "暂停预览" : "播放预览";
+    playButton.title = state ? "暂停预览（空格）" : "播放预览（空格）";
     const label = playButton.querySelector("[data-play-label]");
     if (label) label.textContent = state ? "暂停" : "播放";
     const playIcon = playButton.querySelector("[data-play-icon]");
@@ -1524,6 +1564,8 @@
     const pauseIcon = playButton.querySelector("[data-pause-icon]");
     if (pauseIcon) pauseIcon.hidden = !state;
     if (!state) {
+      playbackGeneration++;
+      typingAudio.stop();
       window.cancelAnimationFrame(animation);
       for (const track of playingAudio.values()) removeAudio(track.element);
       playingAudio.clear();
@@ -1553,6 +1595,7 @@
       return;
     }
     if (!timeline.duration) return;
+    const soundsReady = timeline.typingCues.length ? typingAudio.prepare() : undefined;
     prepareMusicSignal();
     closeZoomEditor();
     manualEmoji = undefined;
@@ -1560,11 +1603,17 @@
     manualPictureView = undefined;
     stopAudition();
     if (time >= timeline.duration - 0.03) time = 0;
-    playbackStart = performance.now() - time * 1000;
+    const generation = ++playbackGeneration;
     setPlaying(true);
     draw(true, true);
-    syncPlayback(true);
-    animation = window.requestAnimationFrame(tick);
+    function begin() {
+      if (!running || generation !== playbackGeneration) return;
+      playbackStart = performance.now() - time * 1000;
+      syncPlayback(true);
+      animation = window.requestAnimationFrame(tick);
+    }
+    if (soundsReady) void soundsReady.then(begin);
+    else begin();
   }
 
   function applyScript(fullPreview = true, follow = true, previewTime = 0) {
@@ -1592,6 +1641,7 @@
     typingSpeedControl.setAttribute("aria-valuetext", `${draft.typingSpeed}倍`);
     typingSpeedValue.value = `${draft.typingSpeed.toFixed(1)}×`;
     audioMixer.setLevels(draft.audioLevels);
+    typingAudio.setVolume(draft.audioLevels.sfx);
     if (assetTab === "avatars") updateAvatarSpeakers();
     syncGutter();
     setWarning();
@@ -2545,6 +2595,7 @@
       return;
     }
     const job = { phase: "requesting", previousTime: time };
+    const soundsReady = timeline.typingCues.length ? typingAudio.prepare() : undefined;
     prepareMusicSignal();
     videoExport = job;
     setPlaying(false);
@@ -2557,9 +2608,10 @@
     phoneScreen.scrollIntoView({ block: "center", inline: "nearest" });
     try {
       const { hasAudio } = await videoExporter.start({
-        beforeRecord() {
+        async beforeRecord() {
           applyScript(false, true, 0);
-          return new Promise((resolve) => window.requestAnimationFrame(resolve));
+          await soundsReady;
+          await new Promise((resolve) => window.requestAnimationFrame(resolve));
         },
       });
       if (job !== videoExport) return;

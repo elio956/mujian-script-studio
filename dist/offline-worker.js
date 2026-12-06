@@ -10,13 +10,17 @@ const CORE_FILES = new Set([
   "/emoji-composer.js", "/image-library.js", "/image-zoom-editor.js", "/local-media-folder.js",
   "/media-catalog.js", "/media-storage.js", "/media-viewer.js", "/music-signal.js", "/offline-start.js",
   "/phone-inbox.js", "/phone-notification-center.js", "/phone-surfaces.js", "/sender-picker.js",
-  "/sticker-crop.js", "/sticker-resize.js", "/theme.js", "/timeline.js", "/typing-keys.js", "/video-export.js", "/workspace-resize.js",
+  "/sticker-crop.js", "/sticker-resize.js", "/theme.js", "/timeline.js", "/typing-keys.js", "/typing-audio.js", "/video-export.js", "/workspace-resize.js",
   "/vendor/pinyin-pro/index.js", "/vendor/wechat-online/components.js", "/vendor/wechat-online/emoji/manifest.js",
   "/audio-mixer.css", "/avatar-picker.css", "/emoji-panel.css", "/image-library.css", "/image-zoom-editor.css",
   "/media-viewer.css", "/phone-chat-controls.css", "/phone-chat.css", "/phone-inbox.css", "/phone-music.css",
   "/phone-notification-center.css", "/phone-surfaces.css", "/sender-picker.css", "/sticker-crop.css",
   "/sticker-resize.css", "/studio.css", "/theme.css", "/timeline.css", "/workspace.css",
   "/vendor/wechat-online/preview.css",
+]);
+const TYPING_AUDIO = new Set([
+  "/media/audio-library/touch-click.mp3",
+  "/media/audio-library/ios-message-sent.wav",
 ]);
 
 function isStudio(url) {
@@ -41,10 +45,11 @@ async function precache() {
   const document = await fetch("/", { cache: "reload", redirect: "error" });
   if (!await isStudioDocument(document)) throw new Error("Offline studio document is unavailable.");
   const cache = await caches.open(CACHE_NAME);
-  await Promise.all([...CORE_FILES].map(async (path) => {
+  await Promise.all([...CORE_FILES, ...TYPING_AUDIO].map(async (path) => {
     const response = await fetch(path, { cache: "reload", redirect: "error" });
     const type = response.headers.get("content-type") || "";
-    if (!response.ok || (path.endsWith(".css") ? !type.includes("text/css") : !type.includes("javascript"))) {
+    const expectedType = TYPING_AUDIO.has(path) ? "audio/" : path.endsWith(".css") ? "text/css" : "javascript";
+    if (response.status !== 200 || !type.includes(expectedType)) {
       throw new Error(`Offline studio asset is unavailable: ${path}`);
     }
     await cache.put(path, response);
@@ -100,6 +105,21 @@ async function handleCore(request, path) {
   return fetch(request);
 }
 
+async function handleTypingAudio(request, path) {
+  try {
+    return await fetch(request);
+  } catch (error) {
+    if (error instanceof TypeError) {
+      const cache = await caches.open(CACHE_NAME);
+      if (await cache.match(OFFLINE_ALLOWED)) {
+        const sample = await cache.match(path);
+        if (sample) return sample;
+      }
+    }
+    throw error;
+  }
+}
+
 async function cacheStockImage(cache, path, response) {
   if (response.ok && response.status === 200 && !response.redirected && response.headers.get("content-type")?.startsWith("image/")) {
     await cache.put(path, response.clone());
@@ -130,6 +150,8 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(navigate(request));
   } else if (url.origin === self.location.origin && CORE_FILES.has(url.pathname) && url.searchParams.get(RELEASE_PARAMETER) === RELEASE) {
     event.respondWith(handleCore(request, url.pathname));
+  } else if (url.origin === self.location.origin && !url.search && TYPING_AUDIO.has(url.pathname) && !request.headers.has("range")) {
+    event.respondWith(handleTypingAudio(request, url.pathname));
   } else if (request.destination === "image" && isStockImage(url)) {
     event.respondWith(handleStockImage(request, url.pathname));
   }
