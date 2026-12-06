@@ -11,6 +11,7 @@
   const LEGACY_HOLD_COMMANDS = new Set(["图片", "表情包", "视频"]);
   const MIN_CLIP_HOLD = 0.1;
   const MAX_LOOP_HOLD = MAX_LINES * 60;
+  const TIMELINE_ASSET_FORMAT = "application/x-mujian-timeline-asset";
   const ACTION_LINE = /^(?:(?:我|本人|me)\s*[:：]\s*)?<action:/i;
   const MEDIA_CLICK = /^(?:(?:我|本人|me)\s*[:：]\s*)?<action:click>\s*([^:：]{1,48})[:：]\s*(.+)$/i;
   const MEDIA_PRESS_TIME = 0.22;
@@ -151,7 +152,7 @@
   const exportVideoStatus = get("video-export-status");
 
   let draft = {
-    title: DEFAULT_TITLE, script: DEFAULT_SCRIPT, images: [], media: [],
+    title: DEFAULT_TITLE, script: DEFAULT_SCRIPT, images: [], media: [], placements: [],
     imageLibrary: { order: [], stock: new Map() }, pictureZooms: new Map(), audioLevels: { ...DEFAULT_AUDIO_LEVELS },
     stickerLibrary: { order: [], stock: new Map() }, avatarLibrary: { order: [], stock: new Map() }, stickerSizes: new Map(),
     wallpaper: { selected: "default", assets: [], library: { order: [], stock: new Map() } },
@@ -160,6 +161,7 @@
   };
   let avatarLibraryView;
   let database;
+  const placementStore = window.MujianTimelinePlacements;
   const mediaStorage = window.MujianMediaStorage;
   const localFolder = window.MujianLocalMediaFolder;
   const customAvatars = new Map();
@@ -439,11 +441,12 @@
     const stickerSizes = readStickerSizes(raw.stickerSizes, raw.script);
     const pictureZooms = readPictureZooms(raw.pictureZooms, raw.script);
     const audioLevels = readAudioLevels(raw.audioLevels);
-    return { title: raw.title, script: raw.script, images, imageLibrary, stickerLibrary, avatarLibrary, media, wallpaper, avatars, phoneTheme, typingSpeed, clipHolds, pictureZooms, stickerSizes, audioLevels };
+    const placements = placementStore.read(raw.placements);
+    return { title: raw.title, script: raw.script, images, imageLibrary, stickerLibrary, avatarLibrary, media, wallpaper, avatars, phoneTheme, typingSpeed, clipHolds, pictureZooms, stickerSizes, audioLevels, placements };
   }
 
   function snapshot() {
-    const { title, script, media, phoneTheme, typingSpeed, audioLevels } = draft;
+    const { title, script, media, phoneTheme, typingSpeed, audioLevels, placements } = draft;
     const imageReference = ({ id, name, kind, data }) => ({ id, name, kind, data });
     const images = draft.images.map(imageReference);
     const avatars = Array.from(draft.avatars, ([speaker, value]) => AVATAR_ID.test(value)
@@ -459,7 +462,7 @@
     };
     const pictureZooms = Array.from(draft.pictureZooms, ([line, zoom]) => ({ line, ...zoom }));
     const stickerSizes = Array.from(draft.stickerSizes, ([line, size]) => ({ line, ...size }));
-    return { version: 2, title, script, images, imageLibrary, stickerLibrary, avatarLibrary, media, wallpaper, avatars, phoneTheme, typingSpeed, clipHolds, pictureZooms, stickerSizes, audioLevels };
+    return { version: 2, title, script, images, imageLibrary, stickerLibrary, avatarLibrary, media, wallpaper, avatars, phoneTheme, typingSpeed, clipHolds, pictureZooms, stickerSizes, audioLevels, placements };
   }
 
   function openMediaDatabase() {
@@ -731,7 +734,7 @@
     return { min: type === "time" ? 0 : MIN_CLIP_HOLD, max: Math.max(60, Math.ceil((media?.duration ?? 0) + 0.2)) };
   }
 
-  function scheduleScript(steps, clickedVideos) {
+  function scheduleScript(steps, clickedVideos, placementEnd) {
     let next = 0.35;
     let playThrough = 0;
     const loops = [];
@@ -825,7 +828,7 @@
         playThrough = Math.max(playThrough, Math.min(event.at + event.clipHold, event.stopAt ?? Infinity));
       }
     }
-    const duration = Math.round((Math.max(next, playThrough) + 0.15) * 100) / 100;
+    const duration = Math.round((Math.max(next, playThrough, placementEnd) + 0.15) * 100) / 100;
     for (const event of loops) {
       const available = Math.max(0, (event.stopAt ?? duration) - event.at);
       event.clipDuration = Math.min(event.clipHold ?? available, available);
@@ -837,6 +840,40 @@
 
   function attachmentKey(speaker, type, id) {
     return JSON.stringify([characterName(speaker), type, id]);
+  }
+
+  function placementAsset(category, id, assets) {
+    if (category === "images" || category === "stickers") {
+      const asset = assets.get(id);
+      if (!asset || !asset.src && !asset.data) return;
+      const imageCategory = asset.kind === "sticker" || asset.category === "stickers" ? "stickers"
+        : asset.kind === "expression" ? "emoji" : "images";
+      if (category === imageCategory) return { type: "image", media: asset };
+    } else if (Object.hasOwn(MEDIA_GROUPS, category)) {
+      const media = lookupMedia(id);
+      if (media?.category === category) return { type: category, media };
+    }
+  }
+
+  function compilePlacements(assets) {
+    const events = [];
+    let end = 0;
+    for (const placement of draft.placements) {
+      const { id, assetId, category, at } = placement;
+      const asset = placementAsset(category, assetId, assets);
+      if (!asset) continue;
+      const { type, media } = asset;
+      const { min, max } = holdRange(type, media);
+      const duration = Math.max(min, Math.min(max, placement.duration));
+      const event = {
+        placementId: id, type, at, duration, clipDuration: duration,
+        speaker: "我", text: assetId, media, trim: { min, max, seconds: duration },
+      };
+      if (category === "stickers") event.appearance = "sticker";
+      events.push(event);
+      end = Math.max(end, at + duration);
+    }
+    return { events, end };
   }
 
   function parse(script) {
@@ -1040,7 +1077,9 @@
       }
     }
     if (lines.length > MAX_LINES) errors.push(`预览会显示前 ${MAX_LINES} 行。`);
-    const schedule = events.length ? scheduleScript(steps, clickedVideos) : { duration: 0, compositions: [], typingCues: [] };
+    const placed = compilePlacements(assets);
+    const schedule = events.length || placed.events.length
+      ? scheduleScript(steps, clickedVideos, placed.end) : { duration: 0, compositions: [], typingCues: [] };
     if (openingTimeLine !== undefined) {
       const openingTime = { type: "time", text: sceneTime, at: 0, line: openingTimeLine };
       events.unshift(openingTime);
@@ -1048,6 +1087,15 @@
     }
     for (const view of views) {
       if (view.savedViewHold && view.savedViewHold.baseline !== view.authoredHold) draft.clipHolds.delete(view.line);
+    }
+    if (placed.events.length) {
+      for (const event of placed.events) {
+        events.push(event);
+        if (AUDIO_FILTERS.has(event.type)) audioEvents.push(event);
+        if (event.type === "image" || event.type === "voice" || event.type === "video") members.add(event.speaker);
+      }
+      events.sort((left, right) => left.at - right.at);
+      audioEvents.sort((left, right) => left.at - right.at);
     }
     const phoneHistory = window.MujianPhoneSurfaces.history(events, sceneTime, characterName, isOwn);
     const avatarCharacters = [...new Set([...members, ...events
@@ -1125,7 +1173,7 @@
       const { line, text: id } = event;
       const saved = draft.stickerSizes.get(line);
       const size = saved?.id === id && saved.speaker === displayName ? saved : undefined;
-      const canResize = trackAttachment ? () => !running && !videoExport && timeline.lineEvents.get(line) === event : undefined;
+      const canResize = trackAttachment && Number.isInteger(line) ? () => !running && !videoExport && timeline.lineEvents.get(line) === event : undefined;
       window.MujianStickerResize.attach(row, {
         screen: phoneScreen, size, canResize,
         onResize: canResize && ((next) => {
@@ -1460,9 +1508,8 @@
   }
 
   function drawMusicIndicator() {
-    const track = running ? playingAudio.get("bgm") : undefined;
-    const pausedClip = !running && timeline?.audioEvents.findLast((event) => event.type === "bgm" && event.at <= time);
-    const clip = track?.event ?? (isAudioActive(pausedClip) ? pausedClip : undefined);
+    const clip = timeline?.audioEvents.findLast((event) => event.type === "bgm" && isAudioActive(event));
+    const track = running && clip ? playingAudio.get(clip.placementId ? clip : "bgm") : undefined;
     if (!track) musicSignal.reset();
     if (!clip) {
       if (!phoneMusic.hidden) {
@@ -1494,12 +1541,13 @@
     let duck = false;
     for (const event of timeline.audioEvents) {
       if (event.at > time) break;
-      if (MEDIA_GROUPS[event.type].loop) {
+      const loop = MEDIA_GROUPS[event.type].loop;
+      if (loop && !event.placementId) {
         if (isAudioActive(event)) desired.set(event.type, event);
         else desired.delete(event.type);
       } else if (isAudioActive(event)) {
         desired.set(event, event);
-        duck ||= draft.audioLevels[event.type] > 0;
+        duck ||= !loop && draft.audioLevels[event.type] > 0;
       }
     }
     for (const [key, track] of playingAudio) {
@@ -1815,8 +1863,55 @@
     queueSave();
   }
 
+  function savePlacements(placements, previewTime = time) {
+    const wasRunning = running;
+    draft.placements = placements;
+    applyScript(false, true, previewTime);
+    if (wasRunning && time < timeline.duration - 0.03) toggle();
+    queueSave();
+    flush();
+  }
+
+  function placementTime(at) {
+    return Math.min(MAX_LOOP_HOLD, Math.max(0, at));
+  }
+
+  document.addEventListener("mujian:asset-drop", ({ detail }) => {
+    if (videoExport || !Number.isFinite(detail?.at)) return;
+    const { category, id, at } = detail;
+    const asset = placementAsset(category, id, timeline.assets);
+    if (!asset) return;
+    const duration = asset.type === "image" ? CHAT_ASSET_HOLD : asset.media.duration;
+    const placement = placementStore.create({ category, assetId: id, at: placementTime(at), duration });
+    if (placement) savePlacements([...draft.placements, placement], placement.at);
+  });
+
+  document.addEventListener("mujian:asset-move", ({ detail }) => {
+    if (videoExport || !Number.isFinite(detail?.at)) return;
+    const placement = draft.placements.find((item) => item.id === detail.placementId);
+    const at = placementTime(detail.at);
+    if (!placement || at === placement.at) return;
+    savePlacements(draft.placements.map((item) => item === placement ? { ...item, at } : item), at);
+  });
+
+  document.addEventListener("mujian:asset-remove", ({ detail }) => {
+    if (videoExport) return;
+    const remaining = draft.placements.filter((item) => item.id !== detail?.placementId);
+    if (remaining.length !== draft.placements.length) savePlacements(remaining);
+  });
+
   document.addEventListener("mujian:clip-resize", ({ detail }) => {
-    if (!Number.isInteger(detail?.line) || !Number.isFinite(detail.seconds)) return;
+    if (!Number.isFinite(detail?.seconds) || videoExport) return;
+    if (typeof detail.placementId === "string") {
+      const event = timeline?.events.find((item) => item.placementId === detail.placementId);
+      if (!event?.trim) return;
+      const { min, max, seconds } = event.trim;
+      const duration = Math.max(min, Math.min(max, Number(detail.seconds.toFixed(2))));
+      if (Math.abs(duration - seconds) < 0.005) return;
+      savePlacements(draft.placements.map((item) => item.id === event.placementId ? { ...item, duration } : item));
+      return;
+    }
+    if (!Number.isInteger(detail.line)) return;
     const event = timeline?.lineEvents.get(detail.line);
     if (!event?.trim) return;
     const requested = Number(detail.seconds.toFixed(2));
@@ -2098,7 +2193,8 @@
     entry.dataset.media = category;
     entry.dataset.assetId = id;
     const tile = assetButton(name, asset.icon || group.icon, () => insertLine(`[${group.command}] ${id}`));
-    tile.title = [tile.title, asset.description, [asset.author, asset.license].filter(Boolean).join(" · ")]
+    tile.draggable = true;
+    tile.title = [tile.title, "拖到时间轴叠加", asset.description, [asset.author, asset.license].filter(Boolean).join(" · ")]
       .filter(Boolean).join("\n");
     const preview = node("button", "asset-audition", category === "video" ? "试播" : "试听");
     preview.type = "button";
@@ -2169,12 +2265,13 @@
       }
       stock.set(id, { ...stock.get(id), hidden: true });
     } else {
-      const reference = !isWallpaper && timeline.events.find((event) => event.type === "image" && event.text === id);
-      const label = category === "stickers" ? "这张表情包" : "这张图";
-      const message = reference
-        ? `第 ${reference.line} 行引用了「${picture.name}」。删掉后，使用${label}的片段会缺少素材。继续删除？`
-        : `删除「${picture.name}」？`;
-      if (!window.confirm(message)) return;
+      const reference = !isWallpaper && timeline.events.find((event) => event.type === "image" && event.text === id && !event.placementId);
+      const placed = !isWallpaper && draft.placements.some((item) => item.category === category && item.assetId === id);
+      const references = [
+        reference && `第 ${reference.line} 行引用了此素材。`,
+        placed && "时间轴上的叠加片段也会删除。",
+      ].filter(Boolean).join("");
+      if (!window.confirm(`删除「${picture.name}」？${references}`)) return;
       try {
         await mediaStorage.remove(category, id);
       } catch (error) {
@@ -2183,6 +2280,7 @@
         return;
       }
       if (picture.src) URL.revokeObjectURL(picture.src);
+      if (placed) draft.placements = draft.placements.filter((item) => item.category !== category || item.assetId !== id);
       if (isWallpaper) draft.wallpaper.assets = draft.wallpaper.assets.filter((image) => image.id !== id);
       else draft.images = draft.images.filter((image) => image.id !== id);
     }
@@ -2247,12 +2345,13 @@
     avatarLibraryView = null;
     gallery.setAttribute("aria-label", choosingAvatars ? "为选定角色设置头像"
       : choosingWallpaper ? "点击应用手机背景" : "点击素材插入剧本");
-    assetTypeNote.hidden = !canPaste && !choosingAvatars;
+    assetTypeNote.hidden = !canPaste && !choosingAvatars && !choosingAudio;
     assetTypeNote.textContent = choosingAvatars ? "拖动头像调序，悬停点 × 删除。已应用的头像仍会显示。"
-      : assetTab === "stickers" ? "可粘贴图片、导入 GIF 或裁切截图。拖动调序，悬停点 × 删除。拖动手机预览中表情包的边角可调大小。"
+      : assetTab === "stickers" ? "可粘贴、裁切、拖动排序或拖到时间轴叠加。拖动预览中的表情包边角可调大小。"
       : stickerCategory ? "内置 WeChat Online 表情，也可粘贴小表情图片。"
-        : choosingImages ? "截图后可粘贴。右键图片重命名，拖动图片调整顺序。"
-          : choosingWallpaper ? "可粘贴图片。点击卡片应用背景，右键改名，拖动排序。" : "";
+        : choosingImages ? "可粘贴图片、右键改名、拖动排序或拖到时间轴叠加。"
+          : choosingWallpaper ? "可粘贴图片。点击卡片应用背景，右键改名，拖动排序。"
+            : choosingAudio ? "把音频拖到对应轨道，可以和对白或其他音频叠加。" : "";
     for (const button of tabs.querySelectorAll("[data-assets]")) {
       button.setAttribute("aria-pressed", String(button.dataset.assets === (choosingAudio ? "audio" : assetTab)));
     }
@@ -2308,6 +2407,17 @@
     }
     gallery.replaceChildren(items);
   }
+
+  gallery.addEventListener("dragstart", (event) => {
+    const tile = event.target.closest(".asset-tile");
+    if (!tile || !event.dataTransfer) return;
+    const card = tile.closest("[data-image-category], [data-media][data-asset-id]");
+    const category = card?.dataset.imageCategory ?? card?.dataset.media;
+    const id = card?.dataset.imageId ?? card?.dataset.assetId;
+    if (!placementAsset(category, id, timeline.assets)) return;
+    event.dataTransfer.setData(TIMELINE_ASSET_FORMAT, JSON.stringify({ category, id }));
+    event.dataTransfer.effectAllowed = card.dataset.imageCategory ? "copyMove" : "copy";
+  });
 
   function readAsDataUrl(file) {
     return new Promise((resolve, reject) => {
@@ -2669,7 +2779,7 @@
       const candidate = readDraft(raw, true);
       const records = restorePortableMedia(raw);
       await mediaLoad;
-      const alreadyEdited = draft.script !== DEFAULT_SCRIPT || draft.title !== DEFAULT_TITLE || draft.images.length ||
+      const alreadyEdited = draft.script !== DEFAULT_SCRIPT || draft.title !== DEFAULT_TITLE || draft.images.length || draft.placements.length ||
         draft.media.length || draft.wallpaper.selected !== "default" || draft.wallpaper.assets.length ||
         draft.wallpaper.library.order.length || draft.wallpaper.library.stock.size || draft.avatars.size ||
         draft.phoneTheme !== "day" || draft.typingSpeed !== DEFAULT_TYPING_SPEED || draft.clipHolds.size ||

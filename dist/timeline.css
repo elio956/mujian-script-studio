@@ -172,8 +172,8 @@
 
 .timeline-clip {
   position: absolute;
-  top: 4px;
-  bottom: 4px;
+  top: calc(4px + var(--timeline-row-offset, 0px));
+  height: 20px;
   min-width: 6px;
   padding: 0 5px;
   border: 1px solid var(--clip-border);
@@ -195,12 +195,14 @@
 
 .timeline-clip[data-clip-trimmable] { padding-right: 13px; }
 .timeline-clip[data-resizing] { z-index: 1; border-color: var(--timeline-playhead); }
+.timeline-clip[data-placement-id] { min-width: 18px; cursor: grab; touch-action: pan-y; }
+.timeline-clip[data-moving] { z-index: 1; border-color: var(--timeline-playhead); cursor: grabbing; }
 
 .timeline-resize-handle {
   position: absolute;
   z-index: 1;
-  top: 4px;
-  bottom: 4px;
+  top: calc(4px + var(--timeline-row-offset, 0px));
+  height: 20px;
   display: grid;
   width: 11px;
   place-items: center;
@@ -227,6 +229,44 @@
 .timeline-resize-handle:focus-visible { outline-color: var(--timeline-playhead); outline-offset: -2px; }
 .timeline-resize-handle[data-resizing] { z-index: 2; }
 .timeline-surface[data-resizing] { cursor: ew-resize; user-select: none; }
+.timeline-surface[data-moving] { cursor: grabbing; user-select: none; }
+
+.timeline-field[data-asset-drop] {
+  box-shadow: inset 0 0 0 1px var(--timeline-playhead);
+}
+
+.timeline-field[data-asset-drop]::after {
+  position: absolute;
+  z-index: 2;
+  inset: 0 auto 0 min(calc(100% - 2px), var(--asset-drop-position));
+  width: 2px;
+  background: var(--timeline-playhead);
+  pointer-events: none;
+  content: "";
+}
+
+.timeline-placement-menu {
+  position: absolute;
+  z-index: 5;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--paper);
+  box-shadow: 0 3px 12px #0003;
+}
+
+.timeline-placement-menu button {
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 4px;
+  color: var(--ink);
+  background: transparent;
+  font: inherit;
+  font-size: .78rem;
+  white-space: nowrap;
+}
+
+.timeline-placement-menu button:is(:hover, :focus-visible) { background: var(--timeline-label-bg); }
 
 .timeline-resize-readout {
   position: absolute;
@@ -243,21 +283,8 @@
   pointer-events: none;
 }
 
-.timeline-field:has(.timeline-clip[data-time-marker]) {
-  --stacked-clip-top: 12px;
-  min-height: 34px;
-}
-.timeline-field:has(.timeline-resize-handle[data-time-resize]) {
-  --stacked-clip-top: 22px;
-  min-height: 44px;
-}
-.timeline-field:has(.timeline-clip[data-time-marker]) :is(.timeline-clip:not([data-time-marker]), .timeline-resize-handle:not([data-time-resize])) {
-  top: var(--stacked-clip-top);
-  bottom: 3px;
-}
 .timeline-resize-handle[data-time-resize] {
-  top: 11px;
-  bottom: auto;
+  top: calc(11px + var(--timeline-row-offset, 0px));
   height: 10px;
   border: 1px solid var(--clip-border);
   border-radius: 2px;
@@ -267,8 +294,7 @@
 .timeline-clip[data-time-marker] {
   display: grid;
   place-items: center;
-  top: 1px;
-  bottom: auto;
+  top: calc(1px + var(--timeline-row-offset, 0px));
   min-width: 16px;
   height: 10px;
   padding: 0;

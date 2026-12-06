@@ -16,6 +16,15 @@
   ];
   const groupByType = new Map(groups.flatMap(group => group.types.map(type => [type, group.key])));
   const loopTypes = new Set(["bgm", "ambience"]);
+  const assetDragType = "application/x-mujian-timeline-asset";
+  const assetLane = new Map([
+    ["images", "visual"], ["stickers", "visual"], ["video", "visual"],
+    ["voice", "voice"], ["sfx", "sfx"], ["ambience", "ambience"], ["bgm", "bgm"],
+  ]);
+  const clipRowHeight = 28;
+  const markerWidth = 16;
+  const placementWidth = 18;
+  const playheadSnapDistance = 6;
   const tickSteps = [0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1200, 3600];
 
   function element(tag, className, content) {
@@ -58,15 +67,26 @@
   overlay.append(playhead);
   surface.append(overlay);
   scroll.append(surface);
-  host.append(scroll, resizeReadout);
+  const placementMenu = element("div", "timeline-placement-menu");
+  const removePlacement = element("button", "", "删除片段");
+  removePlacement.type = "button";
+  placementMenu.append(removePlacement);
+  placementMenu.hidden = true;
+  host.append(scroll, resizeReadout, placementMenu);
 
   let duration = 0;
+  let currentModel;
   let position = 0;
   let trackWidth = 0;
   let labelWidth = 0;
   const resizeHandles = new WeakMap();
+  const placementControls = new WeakMap();
   let resize;
   let resizeClick;
+  let moving;
+  let moveClick;
+  let dropField;
+  let menuPlacement;
 
   function timeText(value, fractional = false) {
     const seconds = Math.max(0, value);
@@ -102,6 +122,7 @@
   }
 
   function clipLabel(event, assets) {
+    if (event.placementId) return event.media?.name || assets?.get(event.text)?.name || event.caption || event.text;
     if (event.type === "message") return event.speaker + " · " + (event.caption || event.text);
     if (event.type === "privateMessage") {
       const direction = event.recipient ? "私信回复 · " + event.recipient : "私信 · " + event.speaker;
@@ -137,6 +158,17 @@
       const event = model.events[index];
       const lane = groupByType.get(event.type);
       if (!lane || !Number.isFinite(event.at)) continue;
+      if (event.placementId) {
+        const label = clipLabel(event, model.assets);
+        const length = event.clipDuration ?? event.duration;
+        if (label && Number.isFinite(length) && length > 0) {
+          clips.push({
+            lane, label, at: event.at, seekTo: event.at, type: event.type, trim: event.trim,
+            end: Math.min(duration, event.at + length), placementId: event.placementId,
+          });
+        }
+        continue;
+      }
       const loopEnd = loopTypes.has(event.type) ? (nextLoop.get(event.type) ?? duration) : undefined;
       if (loopEnd !== undefined) {
         nextLoop.set(event.type, event.at);
@@ -185,17 +217,17 @@
     return description;
   }
 
-  function placeResizeHandle(handle, clip, end) {
+  function placeResizeHandle(handle, clip, end, start = clip.at) {
     const edge = end / duration * 100 + "%";
-    // A zero-length clock still shows a 16px marker, with its grip immediately below.
-    handle.style.left = clip.type === "time"
-      ? `min(100%, max(${edge}, calc(${clip.at / duration * 100}% + 16px)))`
+    const minimum = clip.type === "time" ? markerWidth : clip.placementId ? placementWidth : 0;
+    handle.style.left = minimum
+      ? `min(100%, max(${edge}, calc(${start / duration * 100}% + ${minimum}px)))`
       : edge;
   }
 
   function makeResizeHandle(clip, button) {
-    const { trim, label, line, end, type } = clip;
-    if (!trim || !Number.isInteger(line) || line < 1) return null;
+    const { trim, label, line, end, type, placementId } = clip;
+    if (!trim || (!placementId && (!Number.isInteger(line) || line < 1))) return null;
     const { seconds, min, max } = trim;
     if (![seconds, min, max].every(Number.isFinite)) return null;
     const low = Math.ceil(min * 100 - 0.000001);
@@ -204,7 +236,7 @@
 
     const handle = element("div", "timeline-resize-handle");
     handle.tabIndex = 0;
-    handle.dataset.clipResize = String(line);
+    handle.dataset.clipResize = placementId || String(line);
     if (type === "time") handle.dataset.timeResize = "";
     handle.setAttribute("role", "slider");
     handle.setAttribute("aria-label", label + "的停留时间");
@@ -217,39 +249,87 @@
     return handle;
   }
 
+  function pack(clips) {
+    const rows = [];
+    for (const clip of clips.sort((left, right) => left.at - right.at)) {
+      const minimumWidth = clip.type === "time" ? markerWidth : clip.placementId ? placementWidth : 6;
+      const end = Math.max(clip.end, clip.at + minimumWidth / trackWidth * duration);
+      const available = rows.findIndex((row) => row.end <= clip.at + 0.000001);
+      if (available < 0) rows.push({ end, clips: [clip] });
+      else {
+        rows[available].clips.push(clip);
+        rows[available].end = end;
+      }
+    }
+    return rows;
+  }
+
+  function clipKey(clip) {
+    return clip.placementId ? `placement:${clip.placementId}` : `line:${clip.line}:${clip.type}`;
+  }
+
+  function drawClip(fragment, clip, rowOffset, focused) {
+    const control = element("button", "timeline-clip", clip.label);
+    control.type = "button";
+    control.dataset.seekTo = String(clip.seekTo);
+    if (clip.type === "time") control.dataset.timeMarker = "";
+    if (clip.lane === "talk" && Number.isInteger(clip.line) && clip.line > 0) {
+      control.dataset.scriptLine = String(clip.line);
+    }
+    control.title = clip.label + " · " + timeText(clip.at);
+    control.setAttribute("aria-label", "定位到 " + timeText(clip.at) + " " + clip.label);
+    control.style.left = clip.at / duration * 100 + "%";
+    control.style.width = Math.max(0, clip.end - clip.at) / duration * 100 + "%";
+    control.style.setProperty("--timeline-row-offset", rowOffset + "px");
+    fragment.append(control);
+    const handle = makeResizeHandle(clip, control);
+    if (handle) {
+      handle.style.setProperty("--timeline-row-offset", rowOffset + "px");
+      fragment.append(handle);
+    }
+    if (clip.placementId) {
+      control.dataset.placementId = clip.placementId;
+      control.setAttribute("aria-keyshortcuts", "Delete");
+      control.title += " · 可拖动，按 Delete 或右键删除";
+      placementControls.set(control, { clip, button: control, handle });
+    }
+    if (focused && clipKey(clip) === clipKey(focused.clip)) return focused.grip ? handle : control;
+  }
+
   function update(model) {
+    currentModel = model;
     if (resize) finishResize(false);
-    const focusedLine = resizeHandles.get(document.activeElement)?.clip.line;
+    if (moving) finishMove(false);
+    closePlacementMenu();
+    const active = document.activeElement;
+    const grip = resizeHandles.get(active);
+    const focused = grip ? { clip: grip.clip, grip: true } : placementControls.get(active);
     let nextFocus;
     duration = Number.isFinite(model?.duration) ? Math.max(0, model.duration) : 0;
     drawRuler();
 
-    const fragments = new Map(groups.map(({ key }) => [key, document.createDocumentFragment()]));
-    if (duration > 0) {
-      for (const clip of collectClips(model)) {
-        const control = element("button", "timeline-clip", clip.label);
-        control.type = "button";
-        control.dataset.seekTo = String(clip.seekTo);
-        if (clip.type === "time") control.dataset.timeMarker = "";
-        if (clip.lane === "talk" && Number.isInteger(clip.line) && clip.line > 0) {
-          control.dataset.scriptLine = String(clip.line);
-        }
-        control.title = clip.label + " · " + timeText(clip.at);
-        control.setAttribute("aria-label", "定位到 " + timeText(clip.at) + " " + clip.label);
-        control.style.left = clip.at / duration * 100 + "%";
-        control.style.width = (clip.end - clip.at) / duration * 100 + "%";
-        const fragment = fragments.get(clip.lane);
-        fragment.append(control);
-        const handle = makeResizeHandle(clip, control);
-        if (handle) {
-          fragment.append(handle);
-          if (clip.line === focusedLine) nextFocus = handle;
-        }
+    const clipsByLane = new Map(groups.map(({ key }) => [key, []]));
+    if (duration > 0) for (const clip of collectClips(model)) clipsByLane.get(clip.lane).push(clip);
+    for (const [key, field] of lanes) {
+      const clips = clipsByLane.get(key);
+      const clockRows = pack(clips.filter((clip) => clip.type === "time"));
+      const mainRows = pack(clips.filter((clip) => clip.type !== "time"));
+      const fragment = document.createDocumentFragment();
+      let rowOffset = 0;
+      for (const row of clockRows) {
+        for (const clip of row.clips) nextFocus = drawClip(fragment, clip, rowOffset, focused) ?? nextFocus;
+        rowOffset += row.clips.some((clip) => clip.trim) ? 22 : 12;
       }
-    } else {
-      fragments.get("talk").append(element("span", "timeline-empty", "写下对白或插入素材后，可在这里定位。"));
+      for (const row of mainRows) {
+        for (const clip of row.clips) nextFocus = drawClip(fragment, clip, rowOffset, focused) ?? nextFocus;
+        rowOffset += clipRowHeight;
+      }
+      field.style.minHeight = Math.max(clipRowHeight, rowOffset) + "px";
+      if (key === "talk" && !duration) {
+        fragment.append(element("span", "timeline-empty", "写下对白或插入素材后，可在这里定位。"));
+      }
+      field.replaceChildren(fragment);
     }
-    for (const [key, field] of lanes) field.replaceChildren(fragments.get(key));
     nextFocus?.focus({ preventScroll: true });
     setTime(Math.min(position, duration));
   }
@@ -281,10 +361,14 @@
     return Math.max(drag.low, Math.min(drag.high, Math.round(seconds * 100))) / 100;
   }
 
+  function emit(name, detail) {
+    document.dispatchEvent(new CustomEvent(`mujian:${name}`, { detail }));
+  }
+
   function publishResize(drag, seconds) {
     if (Math.round(drag.seconds * 100) === Math.round(seconds * 100)) return;
-    const detail = { line: drag.clip.line, seconds };
-    document.dispatchEvent(new CustomEvent("mujian:clip-resize", { detail }));
+    const { line, placementId } = drag.clip;
+    emit("clip-resize", placementId ? { placementId, seconds } : { line, seconds });
   }
 
   function showResize(drag) {
@@ -299,16 +383,18 @@
     resizeReadout.hidden = false;
   }
 
+  function scrollForPointer(x, y) {
+    const bounds = scroll.getBoundingClientRect();
+    if (y < bounds.top - 24 || y > bounds.bottom + 24) return false;
+    const before = scroll.scrollLeft;
+    if (x > bounds.right - 18) scroll.scrollLeft += 12;
+    else if (x < bounds.left + labelWidth + 18) scroll.scrollLeft -= 12;
+    return before !== scroll.scrollLeft;
+  }
+
   function followResizePointer() {
     if (!resize?.started) return;
-    const { x, y } = resize;
-    const bounds = scroll.getBoundingClientRect();
-    if (y >= bounds.top - 24 && y <= bounds.bottom + 24) {
-      const before = scroll.scrollLeft;
-      if (x > bounds.right - 18) scroll.scrollLeft += 12;
-      else if (x < bounds.left + labelWidth + 18) scroll.scrollLeft -= 12;
-      if (before !== scroll.scrollLeft) showResize(resize);
-    }
+    if (scrollForPointer(resize.x, resize.y)) showResize(resize);
     resize.frame = requestAnimationFrame(followResizePointer);
   }
 
@@ -345,45 +431,125 @@
     if (commit && drag.started) publishResize(drag, nextSeconds);
   }
 
+  function roundedTime(seconds) {
+    return Math.max(0, Math.min(duration, Math.round(seconds * 100) / 100));
+  }
+
+  function positionPlacement({ clip, button, handle }, at) {
+    button.style.left = at / duration * 100 + "%";
+    if (handle) placeResizeHandle(handle, clip, clip.end + at - clip.at, at);
+  }
+
+  function showMove(drag) {
+    const delta = (drag.x - drag.startX + scroll.scrollLeft - drag.startScroll) / drag.pixelsPerSecond;
+    drag.at = roundedTime(drag.clip.at + delta);
+    positionPlacement(drag, drag.at);
+    resizeReadout.textContent = "位置 " + drag.at.toFixed(2) + " 秒";
+    resizeReadout.hidden = false;
+  }
+
+  function followMovePointer() {
+    if (!moving?.started) return;
+    if (scrollForPointer(moving.x, moving.y)) showMove(moving);
+    moving.frame = requestAnimationFrame(followMovePointer);
+  }
+
+  function movePlacement(event) {
+    if (moving?.pointerId !== event.pointerId) return;
+    moving.x = event.clientX;
+    moving.y = event.clientY;
+    if (!moving.started) {
+      const dx = Math.abs(moving.x - moving.startX);
+      const dy = Math.abs(moving.y - moving.startY);
+      if (dx < 4 || dx * 2 < dy) return;
+      moving.started = true;
+      surface.dataset.moving = "";
+      moving.button.dataset.moving = "";
+      moving.frame = requestAnimationFrame(followMovePointer);
+    }
+    showMove(moving);
+  }
+
+  function finishMove(commit) {
+    const drag = moving;
+    moving = undefined;
+    cancelAnimationFrame(drag.frame);
+    delete surface.dataset.moving;
+    delete drag.button.dataset.moving;
+    resizeReadout.hidden = true;
+    positionPlacement(drag, drag.clip.at);
+    if (drag.button.hasPointerCapture(drag.pointerId)) drag.button.releasePointerCapture(drag.pointerId);
+    if (drag.started) moveClick = drag.pointerId;
+    if (commit && drag.started && Math.abs(drag.at - drag.clip.at) >= 0.009) {
+      emit("asset-move", { placementId: drag.clip.placementId, at: drag.at });
+    }
+  }
+
   surface.addEventListener("pointerdown", (event) => {
     if (resizeClick === event.pointerId) resizeClick = undefined;
+    if (moveClick === event.pointerId) moveClick = undefined;
+    if (resize || moving || event.button !== 0 || !event.isPrimary || !duration) return;
     const target = event.target.closest("[data-clip-resize]");
-    const handle = resizeHandles.get(target);
-    if (resize || !handle || event.button !== 0 || !event.isPrimary) return;
-    const pixelsPerSecond = target.parentElement.getBoundingClientRect().width / duration;
+    const placement = event.target.closest(".timeline-clip[data-placement-id]");
+    const item = resizeHandles.get(target) ?? placementControls.get(placement);
+    const control = target ?? placement;
+    if (!item || !control) return;
+    const pixelsPerSecond = control.parentElement.getBoundingClientRect().width / duration;
     if (!Number.isFinite(pixelsPerSecond) || pixelsPerSecond <= 0) return;
-    resize = {
-      ...handle, pointerId: event.pointerId, pixelsPerSecond,
+    const drag = {
+      ...item, pointerId: event.pointerId, pixelsPerSecond,
       startX: event.clientX, startY: event.clientY, startScroll: scroll.scrollLeft,
     };
-    resizeClick = event.pointerId;
-    target.focus({ preventScroll: true });
-    target.setPointerCapture(event.pointerId);
-    event.preventDefault();
+    control.focus({ preventScroll: true });
+    control.setPointerCapture(event.pointerId);
+    if (target) {
+      resize = drag;
+      resizeClick = event.pointerId;
+      event.preventDefault();
+    } else {
+      moving = drag;
+    }
   });
-  surface.addEventListener("pointermove", moveResize);
+  surface.addEventListener("pointermove", (event) => {
+    if (resize) moveResize(event);
+    else if (moving) movePlacement(event);
+  });
   surface.addEventListener("pointerup", (event) => {
-    if (resize?.pointerId !== event.pointerId) return;
-    moveResize(event);
-    finishResize(true);
+    if (resize?.pointerId === event.pointerId) {
+      moveResize(event);
+      finishResize(true);
+    } else if (moving?.pointerId === event.pointerId) {
+      movePlacement(event);
+      finishMove(true);
+    }
   });
-  function cancelResize(event) {
+  function cancelDrag(event) {
     if (resize?.pointerId === event.pointerId) finishResize(false);
+    if (moving?.pointerId === event.pointerId) finishMove(false);
   }
-  surface.addEventListener("pointercancel", cancelResize);
-  surface.addEventListener("lostpointercapture", cancelResize);
+  surface.addEventListener("pointercancel", cancelDrag);
+  surface.addEventListener("lostpointercapture", cancelDrag);
   scroll.addEventListener("scroll", () => {
     if (resize?.started) showResize(resize);
+    if (moving?.started) showMove(moving);
+    closePlacementMenu();
   }, { passive: true });
   surface.addEventListener("keydown", (event) => {
     const handle = resizeHandles.get(event.target);
-    if (!handle) return;
-    if (event.key === "Escape" && resize) {
-      finishResize(false);
+    if (event.key === "Escape" && (resize || moving)) {
+      if (resize) finishResize(false);
+      else finishMove(false);
       event.preventDefault();
       return;
     }
-    if (resize) return;
+    if (resize || moving) return;
+    const placement = handle ?? placementControls.get(event.target);
+    if (event.key === "Delete" && placement?.clip.placementId) {
+      event.preventDefault();
+      if (!event.repeat) emit("asset-remove", { placementId: placement.clip.placementId });
+      return;
+    }
+    if (!handle) return;
     const step = event.shiftKey ? 1 : 0.1;
     let seconds;
     if (event.key === "ArrowLeft" || event.key === "ArrowDown") seconds = handle.seconds - step;
@@ -396,8 +562,10 @@
   });
 
   surface.addEventListener("click", (event) => {
-    if (resizeClick !== undefined && event.pointerId === resizeClick) {
+    if ((resizeClick !== undefined && event.pointerId === resizeClick) ||
+        (moveClick !== undefined && event.pointerId === moveClick)) {
       resizeClick = undefined;
+      moveClick = undefined;
       return;
     }
     if (event.target.closest("[data-clip-resize]")) return;
@@ -416,6 +584,94 @@
     seek((event.clientX - bounds.left) / bounds.width * duration);
   });
 
+  function closePlacementMenu(restoreFocus = false) {
+    if (!menuPlacement) return;
+    const { button } = menuPlacement;
+    menuPlacement = undefined;
+    placementMenu.hidden = true;
+    if (restoreFocus && button.isConnected) button.focus({ preventScroll: true });
+  }
+
+  surface.addEventListener("contextmenu", (event) => {
+    const target = event.target.closest(".timeline-clip[data-placement-id], [data-clip-resize]");
+    const placement = placementControls.get(target) ?? resizeHandles.get(target);
+    if (!placement?.clip.placementId) return;
+    event.preventDefault();
+    menuPlacement = placement;
+    placementMenu.hidden = false;
+    const hostBounds = host.getBoundingClientRect();
+    const targetBounds = target.getBoundingClientRect();
+    const x = event.clientX || targetBounds.left;
+    const y = event.clientY || targetBounds.bottom;
+    placementMenu.style.left = Math.max(4, Math.min(hostBounds.width - placementMenu.offsetWidth - 4, x - hostBounds.left)) + "px";
+    placementMenu.style.top = Math.max(4, Math.min(hostBounds.height - placementMenu.offsetHeight - 4, y - hostBounds.top)) + "px";
+    removePlacement.focus({ preventScroll: true });
+  });
+  removePlacement.addEventListener("click", () => {
+    const placementId = menuPlacement?.clip.placementId;
+    closePlacementMenu();
+    if (placementId) emit("asset-remove", { placementId });
+  });
+  placementMenu.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    closePlacementMenu(true);
+  });
+  placementMenu.addEventListener("focusout", (event) => {
+    if (!placementMenu.contains(event.relatedTarget)) closePlacementMenu();
+  });
+  document.addEventListener("pointerdown", (event) => {
+    if (!placementMenu.contains(event.target)) closePlacementMenu();
+  });
+
+  function setDropField(field, offset = 0) {
+    if (dropField !== field) dropField?.removeAttribute("data-asset-drop");
+    dropField = field;
+    if (field) {
+      field.dataset.assetDrop = "";
+      field.style.setProperty("--asset-drop-position", offset + "%");
+    }
+  }
+
+  function dropTime(field, clientX) {
+    const { left, width } = field.getBoundingClientRect();
+    if (!duration || width <= 0) return 0;
+    const x = clientX - left;
+    const playheadX = position / duration * width;
+    return Math.abs(x - playheadX) <= playheadSnapDistance ? position : roundedTime(x / width * duration);
+  }
+
+  function assetDropTarget(event) {
+    const field = event.target.closest(".timeline-lane .timeline-field");
+    const lane = field?.parentElement.dataset.lane;
+    return event.dataTransfer?.types.includes(assetDragType) && lane !== "talk" ? field : null;
+  }
+
+  surface.addEventListener("dragover", (event) => {
+    const field = assetDropTarget(event);
+    if (field) scrollForPointer(event.clientX, event.clientY);
+    setDropField(field, field && duration ? dropTime(field, event.clientX) / duration * 100 : 0);
+    if (!field) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+  });
+  surface.addEventListener("dragleave", (event) => {
+    if (!surface.contains(event.relatedTarget)) setDropField(null);
+  });
+  document.addEventListener("dragend", () => setDropField(null));
+  surface.addEventListener("drop", (event) => {
+    const field = assetDropTarget(event);
+    setDropField(null);
+    if (!field) return;
+    event.preventDefault();
+    let asset;
+    try { asset = JSON.parse(event.dataTransfer.getData(assetDragType)); } catch { return; }
+    const { category, id } = asset ?? {};
+    if (typeof id !== "string" || !id || assetLane.get(category) !== field.parentElement.dataset.lane) return;
+    const at = dropTime(field, event.clientX);
+    emit("asset-drop", { category, id, at });
+  });
+
   play?.setAttribute("aria-keyshortcuts", "Space");
   document.addEventListener("keydown", (event) => {
     if (event.key !== " " || event.defaultPrevented || event.isComposing ||
@@ -432,7 +688,11 @@
     if (!event.repeat) play.click();
   });
 
-  new ResizeObserver(drawRuler).observe(scroll);
+  new ResizeObserver(() => {
+    const before = trackWidth;
+    drawRuler();
+    if (currentModel && trackWidth !== before && !resize && !moving) update(currentModel);
+  }).observe(scroll);
   window.MujianTimeline = { update, setTime, eventSeekTime, seek };
 })();
 
