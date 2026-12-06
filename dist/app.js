@@ -15,18 +15,15 @@
   const MEDIA_PRESS_TIME = 0.22;
   const CHAT_ASSET_HOLD = 1.85;
   const PHOTO_VIEW_HOLD = 2;
-  const MAX_IMAGE_BYTES = 950000;
-  const MAX_IMAGE_TOTAL = 3000000;
-  const MAX_VISUAL_IMAGE_TOTAL = MAX_IMAGE_TOTAL + MAX_IMAGE_BYTES;
-  const MAX_IMAGES = 64;
+  const MAX_IMAGE_BYTES = 15000000;
+  const VISUAL_CATEGORIES = { images: undefined, wallpaper: undefined, stickers: "sticker", emoji: "expression" };
   const MAX_AVATAR_DATA = 40000;
   const MAX_AVATAR_TOTAL = 480000;
   const MAX_AVATAR_COUNT = MAX_LINES;
   const AVATAR_ID = /^avatar-[a-z0-9_-]{1,60}$/;
+  const CUSTOM_AVATAR_ID = /^avatar-import-[a-f0-9]{32}$/;
   const RETIRED_AVATAR_ID = /^avatar-(?:people|pet|places|pixel|objects|abstract)-(?:0[1-9]|1[0-9]|2[0-2])$/;
   const MAX_MEDIA_ITEM = 18 * 1024 * 1024;
-  const MAX_MEDIA_TOTAL = 44 * 1024 * 1024;
-  const MAX_MEDIA_COUNT = 24;
   const MAX_IMPORT = 64 * 1024 * 1024;
   const ART_FORMAT = /^data:image\/(?:png|jpeg|webp|gif|avif);base64,[a-z0-9+/]+={0,2}$/i;
   const CLIPBOARD_IMAGE_FORMATS = ["image/gif", "image/webp", "image/png", "image/jpeg", "image/avif"];
@@ -135,6 +132,8 @@
   const gallery = get("stickers-grid");
   const avatarLibraryTools = get("avatar-library-tools");
   const avatarLibrarySpeaker = get("avatar-library-speaker");
+  const storageStatus = get("asset-storage-status");
+  const localFolderButton = get("asset-local-folder");
   const tabs = get("asset-tabs");
   const audioFilters = get("audio-filters");
   const material = get("material-file");
@@ -158,6 +157,10 @@
   };
   let avatarLibraryView;
   let database;
+  const mediaStorage = window.MujianMediaStorage;
+  const localFolder = window.MujianLocalMediaFolder;
+  const customAvatars = new Map();
+  let mediaLoad;
   const userMedia = new Map();
   const playingAudio = new Map();
   const attachmentButtons = new Map();
@@ -237,41 +240,53 @@
     draftStatus.classList.toggle("is-warning", problem);
   }
 
+  let folderStatus;
+  let backupStatus = { state: "local", pending: 0 };
+
+  function drawStorageStatus() {
+    const cloud = backupStatus.state === "synced" ? "云端已备份"
+      : backupStatus.state === "syncing" ? "正在备份"
+        : backupStatus.state === "offline" ? "云端暂不可用" : "本机优先";
+    const device = folderStatus?.ready ? "文件夹已连接" : folderStatus?.name ? "文件夹待授权" : "本机已启用";
+    storageStatus.textContent = `${device} · ${cloud}`;
+    localFolderButton.title = folderStatus?.name || "选择文件夹，另存可直接打开的素材文件";
+  }
+
+  async function updateFolderStatus() {
+    folderStatus = await localFolder.status();
+    localFolderButton.hidden = !folderStatus.supported;
+    drawStorageStatus();
+  }
+
   function setWarning(message = announcement || timeline?.errors[0] || "") {
     warning.textContent = message;
     warning.hidden = !message;
   }
 
-  function safeImages(raw, maxTotal = MAX_IMAGE_TOTAL, label = "图片和表情") {
+  function safeImages(raw, portable) {
     if (!Array.isArray(raw)) throw new Error("素材清单格式不正确。");
-    if (raw.length > MAX_IMAGES) throw new Error(`最多可保存 ${MAX_IMAGES} 张自定义${label}。`);
     const ids = new Set();
-    let total = 0;
     return raw.map((image) => {
+      const data = image?.data;
+      const hasData = typeof data === "string" && data.length <= Math.ceil(MAX_IMAGE_BYTES / 3) * 4 + 100 && ART_FORMAT.test(data);
       if (typeof image?.id !== "string" || !/^[a-z0-9_-]{1,65}$/i.test(image.id) ||
-          ids.has(image.id) || typeof image.data !== "string" ||
-          image.data.length > MAX_IMAGE_BYTES || !ART_FORMAT.test(image.data)) {
+          ids.has(image.id) || (!hasData && (portable || data !== undefined))) {
         throw new Error("素材无效或超出大小限制。");
       }
-      total += image.data.length;
-      if (total > maxTotal) throw new Error(`${label}素材总大小超出限制。`);
       ids.add(image.id);
       const name = typeof image.name === "string" ? image.name.trim().slice(0, 90) : "";
-      const result = { id: image.id, name: name || "图片素材", data: image.data };
+      const result = { id: image.id, name: name || "图片素材" };
+      if (hasData) result.data = data;
       if (image.kind === "expression" || image.kind === "sticker") result.kind = image.kind;
       return result;
     });
   }
 
-  function imageBytes(images) {
-    return images.reduce((total, item) => total + item.data.length, 0);
-  }
-
-  function readImageLibrary(raw, images, builtIns = STOCK_PICTURES) {
+  function readImageLibrary(raw, images, builtIns = STOCK_PICTURES, extraId) {
     const stock = new Map();
     const builtInIds = new Set(builtIns.map((item) => item.id));
     for (const record of Array.isArray(raw?.stock) ? raw.stock : []) {
-      if (!builtInIds.has(record?.id)) continue;
+      if (!builtInIds.has(record?.id) && !extraId?.test(record?.id)) continue;
       const name = typeof record.name === "string" ? record.name.trim().slice(0, 90) : "";
       const hidden = record.hidden === true;
       if (name || hidden) stock.set(record.id, { name, hidden });
@@ -280,7 +295,7 @@
       ...builtIns.filter((item) => !stock.get(item.id)?.hidden).map((item) => item.id),
       ...images.map((image) => image.id),
     ]);
-    const order = Array.isArray(raw?.order) ? [...new Set(raw.order.filter((id) => ids.has(id)))] : [];
+    const order = Array.isArray(raw?.order) ? [...new Set(raw.order.filter((id) => ids.has(id) || extraId?.test(id)))] : [];
     return { order, stock };
   }
 
@@ -336,11 +351,11 @@
     return visible.find((item) => item.id === "default")?.id ?? visible[0]?.id ?? "default";
   }
 
-  function readWallpaper(raw, images) {
+  function readWallpaper(raw, portable) {
     const legacyAssets = raw?.custom == null ? [] : [
       { id: "wp-legacy", name: raw.custom.name, data: raw.custom.data },
     ];
-    const assets = safeImages(raw?.assets ?? legacyAssets, MAX_VISUAL_IMAGE_TOTAL - imageBytes(images), "手机背景");
+    const assets = safeImages(raw?.assets ?? legacyAssets, portable);
     if (assets.some((item) => item.kind || !/^wp-[a-z0-9_-]+$/i.test(item.id))) {
       throw new Error("手机背景素材编号无效。");
     }
@@ -404,13 +419,13 @@
       throw new Error("此文件的剧本格式无效。");
     }
     const list = raw.version === 2 ? raw.media ?? [] : [];
-    if (!Array.isArray(list) || list.length > MAX_MEDIA_COUNT) throw new Error("音视频素材清单格式不正确。");
+    if (!Array.isArray(list)) throw new Error("音视频素材清单格式不正确。");
     const media = portable ? list.map((record) => record?.id) : list;
     if (!media.every((id) => typeof id === "string" && USER_MEDIA_ID.test(id)) ||
         new Set(media).size !== media.length) throw new Error("音视频素材编号无效。");
-    const images = safeImages(raw.images ?? []);
-    const wallpaper = readWallpaper(raw.wallpaper, images);
-    const avatarLibrary = readImageLibrary(raw.avatarLibrary, [], AVATAR_CATALOG);
+    const images = safeImages(raw.images ?? [], portable);
+    const wallpaper = readWallpaper(raw.wallpaper, portable);
+    const avatarLibrary = readImageLibrary(raw.avatarLibrary, [], AVATAR_CATALOG, CUSTOM_AVATAR_ID);
     const avatars = readAvatars(raw.avatars ?? [], avatarLibrary);
     const phoneTheme = raw.phoneTheme === "night" ? "night" : "day";
     const typingSpeed = validTypingSpeed(raw.typingSpeed);
@@ -424,14 +439,20 @@
   }
 
   function snapshot() {
-    const { title, script, images, media, phoneTheme, typingSpeed, audioLevels } = draft;
+    const { title, script, media, phoneTheme, typingSpeed, audioLevels } = draft;
+    const imageReference = ({ id, name, kind, data }) => ({ id, name, kind, data });
+    const images = draft.images.map(imageReference);
     const avatars = Array.from(draft.avatars, ([speaker, value]) => AVATAR_ID.test(value)
       ? { speaker, assetId: value } : { speaker, data: value });
     const clipHolds = Array.from(draft.clipHolds, ([line, hold]) => ({ line, ...hold })).sort((a, b) => a.line - b.line);
     const imageLibrary = serializeImageLibrary(draft.imageLibrary);
     const stickerLibrary = serializeImageLibrary(draft.stickerLibrary);
     const avatarLibrary = serializeImageLibrary(draft.avatarLibrary);
-    const wallpaper = { ...draft.wallpaper, library: serializeImageLibrary(draft.wallpaper.library) };
+    const wallpaper = {
+      selected: draft.wallpaper.selected,
+      assets: draft.wallpaper.assets.map(imageReference),
+      library: serializeImageLibrary(draft.wallpaper.library),
+    };
     const pictureZooms = Array.from(draft.pictureZooms, ([line, zoom]) => ({ line, ...zoom }));
     const stickerSizes = Array.from(draft.stickerSizes, ([line, size]) => ({ line, ...size }));
     return { version: 2, title, script, images, imageLibrary, stickerLibrary, avatarLibrary, media, wallpaper, avatars, phoneTheme, typingSpeed, clipHolds, pictureZooms, stickerSizes, audioLevels };
@@ -461,16 +482,79 @@
     });
   }
 
-  function writeMedia(records) {
-    return mediaTransaction("readwrite", (store) => {
-      for (const record of records) store.put(record);
-    });
-  }
-
   function cacheMedia(record) {
     const previous = userMedia.get(record.id);
     if (previous) URL.revokeObjectURL(previous.src);
     userMedia.set(record.id, { ...record, src: URL.createObjectURL(record.blob) });
+  }
+
+  function visualRecord(image, category) {
+    const [header, base64] = image.data.split(",");
+    const bytes = typeof Uint8Array.fromBase64 === "function" ? Uint8Array.fromBase64(base64)
+      : Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
+    return { id: image.id, name: image.name, category, blob: new Blob([bytes], { type: header.slice(5, -7) }) };
+  }
+
+  function pictureCategory(image) {
+    return image.kind === "expression" ? "emoji" : image.kind === "sticker" ? "stickers" : "images";
+  }
+
+  async function legacyVisualRecords(current) {
+    const avatars = [];
+    const records = [
+      ...current.images.filter((image) => image.data).map((image) => visualRecord(image, pictureCategory(image))),
+      ...current.wallpaper.assets.filter((image) => image.data).map((image) => visualRecord(image, "wallpaper")),
+    ];
+    for (const [speaker, data] of current.avatars) {
+      if (!ART_FORMAT.test(data)) continue;
+      const record = visualRecord({ data, name: `${speaker}的头像` }, "avatars");
+      const digest = await crypto.subtle.digest("SHA-256", await record.blob.arrayBuffer());
+      record.id = "avatar-import-" + Array.from(new Uint8Array(digest, 0, 16), (byte) => byte.toString(16).padStart(2, "0")).join("");
+      records.push(record);
+      avatars.push([speaker, data, record.id]);
+    }
+    return { records, avatars };
+  }
+
+  function cachePicture(record, images) {
+    const kind = VISUAL_CATEGORIES[record.category];
+    const index = images.findIndex((image) => image.id === record.id && image.kind === kind);
+    const previous = images[index];
+    if (previous?.src && previous.name === record.name && previous.blob.size === record.blob.size &&
+        previous.etag === record.etag && previous.updatedAt === record.updatedAt) return false;
+    const image = {
+      id: record.id, name: record.name, kind, blob: record.blob, src: URL.createObjectURL(record.blob),
+      etag: record.etag, updatedAt: record.updatedAt,
+    };
+    if (previous?.src) URL.revokeObjectURL(previous.src);
+    if (index < 0) images.push(image);
+    else images[index] = image;
+    return true;
+  }
+
+  function applyLocalRecords(records) {
+    let changed = false;
+    for (const record of records) {
+      if (Object.hasOwn(VISUAL_CATEGORIES, record.category)) {
+        changed = cachePicture(record, record.category === "wallpaper" ? draft.wallpaper.assets : draft.images) || changed;
+      } else if (record.category === "avatars") {
+        const existing = customAvatars.get(record.id);
+        if (existing?.etag === record.etag && existing?.updatedAt === record.updatedAt && existing?.name === record.name) continue;
+        if (existing) URL.revokeObjectURL(existing.src);
+        const avatar = { ...record, category: "自定义", src: URL.createObjectURL(record.blob) };
+        customAvatars.set(record.id, avatar);
+        AVATAR_LIBRARY.set(record.id, avatar.src);
+        changed = true;
+      } else if (Object.hasOwn(MEDIA_GROUPS, record.category)) {
+        const existing = userMedia.get(record.id);
+        if (existing?.etag !== record.etag || existing?.updatedAt !== record.updatedAt || existing?.name !== record.name) {
+          cacheMedia(record);
+          changed = true;
+        }
+        if (!draft.media.includes(record.id)) draft.media.push(record.id);
+      }
+    }
+    return changed;
   }
 
   function lookupMedia(id) {
@@ -478,28 +562,43 @@
   }
 
   async function loadMedia() {
-    if (!draft.media.length) return;
-    try {
-      const records = await mediaTransaction("readonly", (store) => {
-        const result = [];
-        for (const id of draft.media) {
-          const request = store.get(id);
-          request.onsuccess = () => { if (request.result) result.push(request.result); };
-        }
-        return result;
-      });
-      for (const record of records) {
-        if (draft.media.includes(record.id) && !userMedia.has(record.id) &&
-            record.blob instanceof Blob && Object.hasOwn(MEDIA_GROUPS, record.category)) {
-          cacheMedia(record);
+    if (mediaLoad) return mediaLoad;
+    mediaLoad = (async () => {
+      const current = draft;
+      const { records, avatars } = await legacyVisualRecords(current);
+      if (current.media.length) {
+        const legacy = await mediaTransaction("readonly", (store) => {
+          const result = [];
+          for (const id of current.media) {
+            const request = store.get(id);
+            request.onsuccess = () => {
+              const record = request.result;
+              if (record?.blob instanceof Blob && Object.hasOwn(MEDIA_GROUPS, record.category)) result.push(record);
+            };
+          }
+          return result;
+        }).catch(() => []);
+        records.push(...legacy);
+      }
+      if (records.length) await mediaStorage.put(records, { ifMissing: true });
+      const local = await mediaStorage.list();
+      if (draft !== current) return;
+      let changed = applyLocalRecords(local);
+      for (const [speaker, data, id] of avatars) {
+        if (draft.avatars.get(speaker) === data && customAvatars.has(id)) {
+          draft.avatars.set(speaker, id);
+          changed = true;
         }
       }
-      applyScript();
-      drawGallery();
-    } catch (error) {
-      announcement = error.message;
+      if (changed) {
+        applyWallpaper();
+        savePictureChanges(!videoExport);
+      }
+    })().catch((error) => {
+      announcement = error.message || "素材读取失败。";
       setWarning();
-    }
+    }).finally(() => { mediaLoad = undefined; });
+    return mediaLoad;
   }
 
   function load() {
@@ -1861,7 +1960,8 @@
 
   function wallpaperAppearance() {
     const { selected, assets } = draft.wallpaper;
-    return { selected, src: assets.find((item) => item.id === selected)?.data };
+    const image = assets.find((item) => item.id === selected);
+    return { selected, src: image?.src || image?.data };
   }
 
   function applyWallpaper() {
@@ -1890,14 +1990,14 @@
     queueSave();
   }
 
-  function wallpaperTile({ id, name, data }) {
+  function wallpaperTile({ id, name, src, data }) {
     const tile = node("button", "wallpaper-tile");
     tile.type = "button";
     tile.dataset.wallpaper = id;
     tile.setAttribute("aria-pressed", String(draft.wallpaper.selected === id));
     tile.setAttribute("aria-label", `设为${name}聊天背景`);
     const swatch = node("span", "wallpaper-swatch");
-    if (data) swatch.style.setProperty("--chat-wallpaper-image", `url("${data}")`);
+    if (src || data) swatch.style.setProperty("--chat-wallpaper-image", `url("${src || data}")`);
     tile.append(swatch, node("span", "asset-label", name));
     tile.addEventListener("click", () => selectWallpaper(id));
     return tile;
@@ -1972,8 +2072,9 @@
   }
 
   function galleryPictures(category = "images") {
-    const images = category === "wallpaper" ? draft.wallpaper.assets : draft.images.filter((image) =>
-      category === "images" ? !image.kind : category === "stickers" && image.kind === "sticker");
+    const images = category === "wallpaper" ? draft.wallpaper.assets
+      : category === "avatars" ? [...customAvatars.values()].filter((image) => !draft.avatarLibrary.stock.get(image.id)?.hidden)
+        : draft.images.filter((image) => category === "images" ? !image.kind : category === "stickers" && image.kind === "sticker");
     return orderedImageAssets(PICTURE_CATALOGS[category], images, assetLibrary(category), category === "stickers");
   }
 
@@ -1988,7 +2089,7 @@
     flush();
   }
 
-  function deletePicture(id, category = "images") {
+  async function deletePicture(id, category = "images") {
     const picture = galleryPictures(category).find((item) => item.id === id);
     if (!picture) return;
     const isWallpaper = category === "wallpaper";
@@ -2012,6 +2113,14 @@
         ? `第 ${reference.line} 行引用了「${picture.name}」。删掉后，使用${label}的片段会缺少素材。继续删除？`
         : `删除「${picture.name}」？`;
       if (!window.confirm(message)) return;
+      try {
+        await mediaStorage.remove(category, id);
+      } catch (error) {
+        announcement = error.message;
+        setWarning();
+        return;
+      }
+      if (picture.src) URL.revokeObjectURL(picture.src);
       if (isWallpaper) draft.wallpaper.assets = draft.wallpaper.assets.filter((image) => image.id !== id);
       else draft.images = draft.images.filter((image) => image.id !== id);
     }
@@ -2023,7 +2132,7 @@
     savePictureChanges(!isWallpaper && !isBuiltIn);
   }
 
-  function renamePicture(id, name, category = "images") {
+  async function renamePicture(id, name, category = "images") {
     const picture = galleryPictures(category).find((item) => item.id === id);
     const title = name.trim().slice(0, 90);
     if (!picture || !title || title === picture.name) return;
@@ -2031,10 +2140,17 @@
     if (picture.category === category) {
       const { stock } = assetLibrary(category);
       stock.set(id, { ...stock.get(id), name: title });
-    } else if (isWallpaper) {
-      draft.wallpaper.assets = draft.wallpaper.assets.map((image) => image.id === id ? { ...image, name: title } : image);
     } else {
-      draft.images = draft.images.map((image) => image.id === id ? { ...image, name: title } : image);
+      try {
+        const record = picture.blob ? { id, category, name: title, blob: picture.blob }
+          : visualRecord({ ...picture, name: title }, category);
+        await mediaStorage.put([record]);
+        cachePicture(record, isWallpaper ? draft.wallpaper.assets : draft.images);
+      } catch (error) {
+        announcement = error.message;
+        setWarning();
+        return;
+      }
     }
     savePictureChanges(!isWallpaper);
   }
@@ -2150,28 +2266,27 @@
   }
 
   async function readImageFile(file) {
-    if (!/^image\/(?:png|jpeg|webp|gif|avif)$/i.test(file.type) || file.size > 15000000) {
+    if (!/^image\/(?:png|jpeg|webp|gif|avif)$/i.test(file.type) || !file.size || file.size > MAX_IMAGE_BYTES) {
       throw new Error("请选择 15 MB 以内的 PNG、JPEG、WebP、GIF 或 AVIF。");
     }
-    const data = await readAsDataUrl(file);
-    return { data, image: await decode(data) };
+    const src = URL.createObjectURL(file);
+    try {
+      await decode(src);
+    } finally {
+      URL.revokeObjectURL(src);
+    }
+    return file;
   }
 
-  async function prepareImage(file, keepOriginal = false) {
-    let { data, image: img } = await readImageFile(file);
-    if (keepOriginal && data.length > MAX_IMAGE_BYTES) {
-      throw new Error("表情图片超过约 700 KB。请选择更小的图片或 GIF。");
+  async function duplicatePicture(file, existing, kind) {
+    const candidates = existing.filter((image) => image.kind === kind &&
+      (image.data || (image.blob?.size === file.size && image.blob.type === file.type)));
+    if (!candidates.length) return false;
+    const data = await readAsDataUrl(file);
+    for (const image of candidates) {
+      if (data === (image.data || await readAsDataUrl(image.blob))) return true;
     }
-    if (!keepOriginal && (data.length > MAX_IMAGE_BYTES || Math.max(img.naturalWidth, img.naturalHeight) > 1600)) {
-      const scale = Math.min(1, 1000 / Math.max(img.naturalWidth, img.naturalHeight));
-      const canvas = node("canvas");
-      canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
-      canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
-      canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
-      data = canvas.toDataURL("image/webp", 0.8);
-    }
-    if (!ART_FORMAT.test(data) || data.length > MAX_IMAGE_BYTES) throw new Error("压缩后的图片仍然过大。");
-    return data;
+    return false;
   }
 
   async function addImages(files, category = "images") {
@@ -2179,28 +2294,24 @@
     const isWallpaper = category === "wallpaper";
     let added = false;
     const failures = [];
-    const kind = category === "stickers" ? "sticker" : category === "emoji" ? "expression" : undefined;
+    const kind = VISUAL_CATEGORIES[category];
     for (const file of files) {
       try {
-        const data = await prepareImage(file, Boolean(kind));
+        const blob = await readImageFile(file);
         if (draft !== targetDraft) return false;
         const existing = isWallpaper ? draft.wallpaper.assets : draft.images;
-        if (existing.some((image) => image.kind === kind && image.data === data)) continue;
-        const image = {
+        if (await duplicatePicture(blob, existing, kind)) continue;
+        const record = {
           id: (isWallpaper ? "wp-" : "img-") + (typeof crypto.randomUUID === "function" ? crypto.randomUUID() :
             `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`),
-          name: file.name.slice(0, 90),
-          data,
-          kind,
+          name: file.name.trim().slice(0, 90) || "图片素材",
+          blob,
+          category,
         };
-        if (isWallpaper) {
-          const budget = MAX_VISUAL_IMAGE_TOTAL - imageBytes(draft.images);
-          draft.wallpaper.assets = safeImages([...existing, image], budget, "手机背景");
-          draft.wallpaper.selected = image.id;
-        } else {
-          const budget = Math.min(MAX_IMAGE_TOTAL, MAX_VISUAL_IMAGE_TOTAL - imageBytes(draft.wallpaper.assets));
-          draft.images = safeImages([...existing, image], budget);
-        }
+        await mediaStorage.put([record]);
+        if (draft !== targetDraft) return false;
+        cachePicture(record, existing);
+        if (isWallpaper) draft.wallpaper.selected = record.id;
         added = true;
       } catch (error) {
         failures.push(error.message || "图片导入失败。");
@@ -2287,27 +2398,24 @@
   async function addMedia(files, category) {
     const added = [];
     const failures = [];
-    let total = draft.media.reduce((sum, id) => sum + (userMedia.get(id)?.blob.size || 0), 0);
     for (const file of files) {
       try {
-        if (draft.media.length + added.length >= MAX_MEDIA_COUNT) throw new Error("这份剧本最多可保存 24 个自定义音视频素材。");
-        if (!file.size || file.size > MAX_MEDIA_ITEM || total + file.size > MAX_MEDIA_TOTAL) {
-          throw new Error("单个音视频素材请控制在 18 MB 以内，合计 44 MB 以内。");
+        if (!file.size || file.size > MAX_MEDIA_ITEM) {
+          throw new Error("单个音视频素材请控制在 18 MB 以内。");
         }
         const blob = file.slice(0, file.size, mediaMime(category, file.type, file.name));
         const duration = await mediaDuration(blob, category);
         if (!validDuration(category, duration)) throw new Error("请使用 2 分钟以内的语音和视频，或 15 分钟以内的其他音频。");
         const nonce = typeof crypto.randomUUID === "function" ? crypto.randomUUID() :
           `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-        added.push({ id: "usr-" + nonce, name: file.name.slice(0, 90), category, duration, blob });
-        total += blob.size;
+        added.push({ id: "usr-" + nonce, name: file.name.trim().slice(0, 90) || MEDIA_GROUPS[category].label, category, duration, blob });
       } catch (error) {
         failures.push(error.message || "音视频素材导入失败。");
       }
     }
     if (added.length) {
       try {
-        await writeMedia(added);
+        await mediaStorage.put(added);
         for (const record of added) cacheMedia(record);
         draft.media = [...draft.media, ...added.map((record) => record.id)];
         queueSave();
@@ -2332,7 +2440,6 @@
 
   function restorePortableMedia(raw) {
     if (raw.version !== 2) return [];
-    let total = 0;
     return (raw.media ?? []).map((record) => {
       const { data, category, id, duration } = record;
       if (!Object.hasOwn(MEDIA_GROUPS, category) || !validDuration(category, duration) ||
@@ -2348,8 +2455,7 @@
       }
       const bytes = typeof Uint8Array.fromBase64 === "function" ? Uint8Array.fromBase64(base64)
         : Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
-      total += bytes.length;
-      if (!bytes.length || bytes.length > MAX_MEDIA_ITEM || total > MAX_MEDIA_TOTAL) {
+      if (!bytes.length || bytes.length > MAX_MEDIA_ITEM) {
         throw new Error("导入文件的音视频容量超出限制。");
       }
       const blob = new Blob([bytes], { type: headers[1] });
@@ -2457,7 +2563,22 @@
 
   async function download() {
     try {
+      await mediaLoad;
       const current = snapshot();
+      const visualSize = [...draft.images, ...draft.wallpaper.assets]
+        .reduce((total, item) => total + (item.blob ? Math.ceil(item.blob.size / 3) * 4 : item.data?.length || 0), 0);
+      const mediaSize = current.media.reduce((total, id) => total + Math.ceil((userMedia.get(id)?.blob.size || 0) / 3) * 4, 0);
+      if (visualSize + mediaSize >= MAX_IMPORT) throw new Error("完整素材包超过 64 MB，无法一并导出为单个剧本 JSON。");
+      const exportPicture = async ({ id, name, kind, data, blob }) => {
+        if (!data && !blob) throw new Error(`素材「${name}」尚未载入，请稍后再导出。`);
+        return { id, name, kind, data: data || await readAsDataUrl(blob) };
+      };
+      current.images = await Promise.all(draft.images.map(exportPicture));
+      current.wallpaper.assets = await Promise.all(draft.wallpaper.assets.map(exportPicture));
+      current.avatars = await Promise.all(current.avatars.map(async (entry) => {
+        const avatar = customAvatars.get(entry.assetId);
+        return avatar ? { speaker: entry.speaker, data: await readAsDataUrl(avatar.blob) } : entry;
+      }));
       const media = [];
       for (const id of current.media) {
         const record = userMedia.get(id);
@@ -2482,17 +2603,24 @@
       const raw = JSON.parse(await file.text());
       const candidate = readDraft(raw, true);
       const records = restorePortableMedia(raw);
+      await mediaLoad;
       const alreadyEdited = draft.script !== DEFAULT_SCRIPT || draft.title !== DEFAULT_TITLE || draft.images.length ||
         draft.media.length || draft.wallpaper.selected !== "default" || draft.wallpaper.assets.length ||
         draft.wallpaper.library.order.length || draft.wallpaper.library.stock.size || draft.avatars.size ||
         draft.phoneTheme !== "day" || draft.typingSpeed !== DEFAULT_TYPING_SPEED || draft.clipHolds.size ||
         draft.imageLibrary.order.length || draft.imageLibrary.stock.size || draft.pictureZooms.size ||
         [...AUDIO_FILTERS].some((type) => draft.audioLevels[type] !== DEFAULT_AUDIO_LEVELS[type]);
-      if (alreadyEdited && !window.confirm("导入会替换当前剧本和素材。继续导入？")) return;
-      if (records.length) await writeMedia(records);
+      if (alreadyEdited && !window.confirm("导入会替换当前剧本，并把导入文件里的素材添加到素材库。继续导入？")) return;
+      const legacy = await legacyVisualRecords(candidate);
+      const incoming = [...legacy.records, ...records];
+      if (incoming.length) await mediaStorage.put(incoming);
       stopAudition();
-      for (const record of records) cacheMedia(record);
+      for (const image of [...draft.images, ...draft.wallpaper.assets]) {
+        if (image.src) URL.revokeObjectURL(image.src);
+      }
       draft = candidate;
+      applyLocalRecords(await mediaStorage.list());
+      for (const [speaker, , id] of legacy.avatars) draft.avatars.set(speaker, id);
       scene.value = draft.title;
       editor.value = draft.script;
       announcement = "";
@@ -2723,6 +2851,33 @@
     if (document.visibilityState === "hidden") flush();
   });
 
+  localFolderButton.addEventListener("click", async () => {
+    localFolderButton.disabled = true;
+    try {
+      const picked = await localFolder.chooseFolder();
+      if (!picked?.ready) return;
+      await loadMedia();
+      const { saved, failed } = await mediaStorage.backupToFolder();
+      announcement = failed ? "部分素材暂未写入文件夹，请检查权限后重试。"
+        : `已备份 ${saved} 个素材到「幕间素材库」文件夹。`;
+      setWarning();
+    } catch (error) {
+      if (error.name !== "AbortError") {
+        announcement = error.message || "无法连接本地文件夹。";
+        setWarning();
+      }
+    } finally {
+      localFolderButton.disabled = false;
+      void updateFolderStatus();
+    }
+  });
+  mediaStorage.onChange((info) => {
+    backupStatus = info;
+    drawStorageStatus();
+    if (info.restored) void loadMedia();
+  });
+  window.addEventListener("focus", () => void updateFolderStatus());
+
   load();
   scene.value = draft.title;
   scene.maxLength = 120;
@@ -2731,7 +2886,8 @@
   progress.step = "0.01";
   applyScript();
   drawGallery();
-  loadMedia();
+  void loadMedia().then(() => mediaStorage.sync());
+  void updateFolderStatus();
   new ResizeObserver(() => {
     if (gutterWidth !== editor.clientWidth) syncGutter();
   }).observe(editor);

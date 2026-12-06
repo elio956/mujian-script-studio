@@ -24,7 +24,7 @@
     return [
       ...(window.wechatOnlineEmoji ?? []),
       ...stock.map(([id, name]) => ({ id, name })),
-      ...uploads.filter(item => item.kind === "expression").map(({ id, name, data }) => ({ id, name, src: data })),
+      ...uploads.filter(item => item.kind === "expression").map(({ id, name, src, data }) => ({ id, name, src: src || data })),
     ];
   }
 

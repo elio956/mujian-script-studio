@@ -49,6 +49,17 @@
 
 .library-actions .button-small { min-height: 28px; padding-inline: 7px; }
 
+.asset-storage {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 9px;
+  padding: 0 14px 5px;
+  font-size: .76rem;
+}
+.asset-storage .button { min-height: 27px; }
+#asset-storage-status { overflow-wrap: anywhere; }
+
 .library-panel .asset-tabs {
   flex-shrink: 0;
   flex-wrap: wrap;

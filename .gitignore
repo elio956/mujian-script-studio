@@ -1,0 +1,4 @@
+/dist/.openai/
+/dist/client/
+/dist/server/
+/.wrangler/

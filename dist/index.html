@@ -48,8 +48,11 @@
   <script defer src="./image-library.js"></script>
   <script defer src="./image-zoom-editor.js"></script>
   <script defer src="./video-export.js"></script>
+  <script defer src="./local-media-folder.js"></script>
+  <script defer src="./media-storage.js"></script>
   <script defer src="./app.js"></script>
   <script defer src="./sender-picker.js"></script>
+  <script defer src="./offline-start.js"></script>
 </head>
 <body>
   <header class="topbar">
@@ -90,6 +93,10 @@
           </div>
           <input type="file" id="material-file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif,audio/*,video/mp4,video/webm" multiple hidden>
         </header>
+        <div class="asset-storage">
+          <button type="button" class="button button-small" id="asset-local-folder">本地文件夹</button>
+          <span id="asset-storage-status" role="status">正在读取本机素材</span>
+        </div>
         <div id="asset-tabs" class="asset-tabs" role="group" aria-label="素材类别">
           <button type="button" data-assets="emoji" aria-pressed="true">表情</button>
           <button type="button" data-assets="stickers" aria-pressed="false">表情包</button>
