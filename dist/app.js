@@ -146,7 +146,7 @@
   let draft = {
     title: DEFAULT_TITLE, script: DEFAULT_SCRIPT, images: [], media: [],
     imageLibrary: { order: [], stock: new Map() }, pictureZooms: new Map(), audioLevels: { ...DEFAULT_AUDIO_LEVELS },
-    stickerLibrary: { order: [], stock: new Map() }, avatarLibrary: { order: [], stock: new Map() },
+    stickerLibrary: { order: [], stock: new Map() }, avatarLibrary: { order: [], stock: new Map() }, stickerSizes: new Map(),
     wallpaper: { selected: "default", assets: [], library: { order: [], stock: new Map() } },
     avatars: new Map(), phoneTheme: "day",
     typingSpeed: DEFAULT_TYPING_SPEED, clipHolds: new Map(),
@@ -299,6 +299,27 @@
     return zooms;
   }
 
+  function validStickerSize({ width, height }) {
+    const { minSize, maxSize } = window.MujianStickerResize;
+    return Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0 &&
+      Math.max(width, height) >= minSize && Math.max(width, height) <= maxSize;
+  }
+
+  function readStickerSizes(raw, script) {
+    const sizes = new Map();
+    if (!Array.isArray(raw)) return sizes;
+    const lineCount = Math.min(MAX_LINES, script.split(/\r\n|\r|\n/).length);
+    for (const entry of raw.slice(0, lineCount)) {
+      const { line, id, speaker, width, height } = entry ?? {};
+      if (!Number.isInteger(line) || line < 1 || line > lineCount ||
+          typeof id !== "string" || !/^[a-z0-9_-]{1,65}$/i.test(id) ||
+          typeof speaker !== "string" || !speaker || speaker.length > 48 ||
+          !validStickerSize({ width, height })) continue;
+      sizes.set(line, { id, speaker, width, height });
+    }
+    return sizes;
+  }
+
   function readAudioLevels(raw) {
     return Object.fromEntries([...AUDIO_FILTERS].map((type) => {
       const level = raw?.[type];
@@ -391,9 +412,10 @@
     const clipHolds = readClipHolds(raw.clipHolds, raw.script);
     const imageLibrary = readImageLibrary(raw.imageLibrary, images.filter((image) => !image.kind));
     const stickerLibrary = readImageLibrary(raw.stickerLibrary, images.filter((image) => image.kind === "sticker"), STOCK_STICKERS);
+    const stickerSizes = readStickerSizes(raw.stickerSizes, raw.script);
     const pictureZooms = readPictureZooms(raw.pictureZooms, raw.script);
     const audioLevels = readAudioLevels(raw.audioLevels);
-    return { title: raw.title, script: raw.script, images, imageLibrary, stickerLibrary, avatarLibrary, media, wallpaper, avatars, phoneTheme, typingSpeed, clipHolds, pictureZooms, audioLevels };
+    return { title: raw.title, script: raw.script, images, imageLibrary, stickerLibrary, avatarLibrary, media, wallpaper, avatars, phoneTheme, typingSpeed, clipHolds, pictureZooms, stickerSizes, audioLevels };
   }
 
   function snapshot() {
@@ -406,7 +428,8 @@
     const avatarLibrary = serializeImageLibrary(draft.avatarLibrary);
     const wallpaper = { ...draft.wallpaper, library: serializeImageLibrary(draft.wallpaper.library) };
     const pictureZooms = Array.from(draft.pictureZooms, ([line, zoom]) => ({ line, ...zoom }));
-    return { version: 2, title, script, images, imageLibrary, stickerLibrary, avatarLibrary, media, wallpaper, avatars, phoneTheme, typingSpeed, clipHolds, pictureZooms, audioLevels };
+    const stickerSizes = Array.from(draft.stickerSizes, ([line, size]) => ({ line, ...size }));
+    return { version: 2, title, script, images, imageLibrary, stickerLibrary, avatarLibrary, media, wallpaper, avatars, phoneTheme, typingSpeed, clipHolds, pictureZooms, stickerSizes, audioLevels };
   }
 
   function openMediaDatabase() {
@@ -948,6 +971,21 @@
     }
     const row = chatRenderer.renderMessage(info);
     drawAvatar(row.querySelector(".chat-avatar"), displayName);
+    if (event.appearance === "sticker") {
+      const { line, text: id } = event;
+      const saved = draft.stickerSizes.get(line);
+      const size = saved?.id === id && saved.speaker === displayName ? saved : undefined;
+      const canResize = trackAttachment ? () => !running && !videoExport && timeline.lineEvents.get(line) === event : undefined;
+      window.MujianStickerResize.attach(row, {
+        screen: phoneScreen, size, canResize,
+        onResize: canResize && ((next) => {
+          if (!canResize() || !row.isConnected || !validStickerSize(next)) return false;
+          draft.stickerSizes.set(line, { id, speaker: displayName, width: next.width, height: next.height });
+          queueSave();
+          flush();
+        }),
+      });
+    }
     const attachment = row.querySelector("[data-chat-attachment]");
     if (attachment) {
       if (trackAttachment) attachmentButtons.set(event, attachment);
@@ -1322,6 +1360,7 @@
 
   function setPlaying(state) {
     running = state;
+    phoneScreen.toggleAttribute("data-sticker-editing", !state && !videoExport);
     playButton.dataset.playing = String(state);
     playButton.setAttribute("aria-pressed", String(state));
     playButton.setAttribute("aria-label", state ? "暂停预览" : "播放预览");
@@ -1525,7 +1564,7 @@
     return LEGACY_HOLD_COMMANDS.has(verb) ? line.match(CLIP_HOLD_SUFFIX)?.[1]?.trim() : undefined;
   }
 
-  function remapLineSettings(holds, script, edit) {
+  function remapLineSettings(holds, script, edit, keepOnHoldChange = false) {
     if (!holds.size || draft.script === script) return holds;
     const oldLines = draft.script.split(/\r\n|\r|\n/);
     const newLines = script.split(/\r\n|\r|\n/);
@@ -1543,7 +1582,7 @@
       newEnd--;
     }
     const keepEditedLine = oldEnd === first + 1 && newEnd === first + 1 && newLines[first].trim() &&
-      legacyClipHoldText(oldLines[first]) === legacyClipHoldText(newLines[first]);
+      (keepOnHoldChange || legacyClipHoldText(oldLines[first]) === legacyClipHoldText(newLines[first]));
     const updated = new Map();
     for (const [line, hold] of holds) {
       if (line <= first || keepEditedLine && line === first + 1) {
@@ -1563,6 +1602,7 @@
     }
     draft.clipHolds = remapLineSettings(draft.clipHolds, script, edit);
     draft.pictureZooms = remapLineSettings(draft.pictureZooms, script, edit);
+    draft.stickerSizes = remapLineSettings(draft.stickerSizes, script, edit, true);
     draft.script = script;
     announcement = "";
     const wasRunning = running;
@@ -1988,7 +2028,7 @@
       : choosingWallpaper ? "点击应用手机背景" : "点击素材插入剧本");
     assetTypeNote.hidden = !canPaste && !choosingAvatars;
     assetTypeNote.textContent = choosingAvatars ? "拖动头像调序，悬停点 × 删除。已应用的头像仍会显示。"
-      : assetTab === "stickers" ? "可粘贴图片、导入 GIF 或裁切截图。拖动调序，悬停点 × 删除。"
+      : assetTab === "stickers" ? "可粘贴图片、导入 GIF 或裁切截图。拖动调序，悬停点 × 删除。拖动手机预览中表情包的边角可调大小。"
       : stickerCategory ? "内置 WeChat Online 表情，也可粘贴小表情图片。"
         : choosingImages ? "截图后可粘贴。右键图片重命名，拖动图片调整顺序。"
           : choosingWallpaper ? "可粘贴图片。点击卡片应用背景，右键改名，拖动排序。" : "";

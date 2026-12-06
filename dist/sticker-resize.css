@@ -1,0 +1,87 @@
+.phone-screen .chat-sticker-frame {
+  border-radius: 8px;
+}
+
+.phone-screen .chat-sticker-frame[data-sticker-sized] {
+  inline-size: var(--chat-sticker-width);
+  aspect-ratio: var(--chat-sticker-ratio);
+}
+
+.phone-screen .chat-sticker-frame[data-sticker-sized] > .chat-pack-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  object-fit: contain;
+}
+
+.chat-sticker-resize-handle {
+  position: absolute;
+  z-index: 1;
+  inset-inline-end: 0;
+  inset-block-end: 0;
+  inline-size: 18px;
+  block-size: 18px;
+  display: none;
+  place-items: center;
+  border: 1px solid #ffffffc9;
+  border-radius: 5px;
+  background: #20372f;
+  color: #fff;
+  cursor: nwse-resize;
+  touch-action: none;
+  user-select: none;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.chat-sticker-resize-handle::after {
+  inline-size: 7px;
+  block-size: 7px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  content: "";
+}
+
+.is-outgoing-sticker > .chat-sticker-resize-handle {
+  inset-inline-start: 0;
+  inset-inline-end: auto;
+  cursor: nesw-resize;
+}
+
+.is-outgoing-sticker > .chat-sticker-resize-handle::after {
+  transform: scaleX(-1);
+}
+
+.phone-screen[data-sticker-editing] .chat-sticker-resize-handle {
+  display: grid;
+}
+
+.phone-screen[data-sticker-editing] .chat-sticker-frame:is(:hover, :focus-within, [data-sticker-dragging]) > .chat-sticker-resize-handle {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.phone-screen[data-sticker-editing] .chat-sticker-frame:is(:hover, :focus-within, [data-sticker-dragging]):has(> .chat-sticker-resize-handle)::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px #fff9, 0 0 0 1px var(--phone-highlight, #4e8e65);
+  pointer-events: none;
+  content: "";
+}
+
+.chat-sticker-resize-handle:focus-visible {
+  outline: 2px solid var(--phone-highlight, #4e8e65);
+  outline-offset: 1px;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .phone-screen[data-sticker-editing] .chat-sticker-resize-handle {
+    inline-size: 24px;
+    block-size: 24px;
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
