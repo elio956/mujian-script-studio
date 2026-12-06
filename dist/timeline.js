@@ -289,8 +289,8 @@
     }
     if (clip.placementId) {
       control.dataset.placementId = clip.placementId;
-      control.setAttribute("aria-keyshortcuts", "Delete");
-      control.title += " · 可拖动，按 Delete 或右键删除";
+      control.setAttribute("aria-keyshortcuts", "Backspace Delete");
+      control.title += " · 可拖动，按退格键（←）、Delete 或右键删除";
       placementControls.set(control, { clip, button: control, handle });
     }
     if (focused && clipKey(clip) === clipKey(focused.clip)) return focused.grip ? handle : control;
@@ -544,7 +544,7 @@
     }
     if (resize || moving) return;
     const placement = handle ?? placementControls.get(event.target);
-    if (event.key === "Delete" && placement?.clip.placementId) {
+    if ((event.key === "Backspace" || event.key === "Delete") && placement?.clip.placementId && !event.isComposing) {
       event.preventDefault();
       if (!event.repeat) emit("asset-remove", { placementId: placement.clip.placementId });
       return;

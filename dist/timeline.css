@@ -196,6 +196,7 @@
 .timeline-clip[data-clip-trimmable] { padding-right: 13px; }
 .timeline-clip[data-resizing] { z-index: 1; border-color: var(--timeline-playhead); }
 .timeline-clip[data-placement-id] { min-width: 18px; cursor: grab; touch-action: pan-y; }
+.timeline-clip[data-placement-id]:focus { outline: 1px solid var(--timeline-playhead); outline-offset: -1px; }
 .timeline-clip[data-moving] { z-index: 1; border-color: var(--timeline-playhead); cursor: grabbing; }
 
 .timeline-resize-handle {
