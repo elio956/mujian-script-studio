@@ -140,6 +140,7 @@
 
 .wallpaper-tile {
   display: grid;
+  width: 100%;
   min-width: 0;
   gap: 6px;
   padding: 5px;

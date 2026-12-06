@@ -17,6 +17,7 @@
   const PHOTO_VIEW_HOLD = 2;
   const MAX_IMAGE_BYTES = 950000;
   const MAX_IMAGE_TOTAL = 3000000;
+  const MAX_VISUAL_IMAGE_TOTAL = MAX_IMAGE_TOTAL + MAX_IMAGE_BYTES;
   const MAX_IMAGES = 64;
   const MAX_AVATAR_DATA = 40000;
   const MAX_AVATAR_TOTAL = 480000;
@@ -29,7 +30,7 @@
   const MAX_IMPORT = 64 * 1024 * 1024;
   const ART_FORMAT = /^data:image\/(?:png|jpeg|webp|gif|avif);base64,[a-z0-9+/]+={0,2}$/i;
   const CLIPBOARD_IMAGE_FORMATS = ["image/gif", "image/webp", "image/png", "image/jpeg", "image/avif"];
-  const IMAGE_PASTE_CATEGORIES = new Set(["images", "emoji", "stickers"]);
+  const IMAGE_PASTE_CATEGORIES = new Set(["images", "emoji", "stickers", "wallpaper"]);
   const AUDIO_TYPE = /^audio\/(?:mpeg|mp3|mp4|x-m4a|aac|wav|wave|x-wav|ogg|webm|flac|x-flac)$/i;
   const VIDEO_TYPE = /^video\/(?:mp4|webm)$/i;
   const USER_MEDIA_ID = /^usr-[a-z0-9_-]{1,60}$/i;
@@ -75,7 +76,8 @@
     ["😳", "愣住"], ["😱", "吓到了"], ["🤫", "小声点"], ["🫠", "撑不住了"],
     ["🆘", "求救"], ["⚠️", "注意"], ["🔦", "手电筒"], ["🚨", "警报"],
   ];
-  const WALLPAPERS = new Map([["default", "浅灰"], ["cool", "雾蓝"], ["warm", "暖米"]]);
+  const STOCK_WALLPAPERS = [["default", "浅灰"], ["cool", "雾蓝"], ["warm", "暖米"]]
+    .map(([id, name]) => ({ id, name, category: "wallpaper" }));
   const GRAPHEMES = typeof Intl.Segmenter === "function" ? new Intl.Segmenter("zh", { granularity: "grapheme" }) : null;
   const T9_DIGITS = "22233344455566677778889999";
   const KEYBOARD_OPEN_TIME = 0.26;
@@ -141,7 +143,8 @@
   let draft = {
     title: DEFAULT_TITLE, script: DEFAULT_SCRIPT, images: [], media: [],
     imageLibrary: { order: [], stock: new Map() }, pictureZooms: new Map(), audioLevels: { ...DEFAULT_AUDIO_LEVELS },
-    wallpaper: { selected: "default", custom: null }, avatars: new Map(), phoneTheme: "day",
+    wallpaper: { selected: "default", assets: [], library: { order: [], stock: new Map() } },
+    avatars: new Map(), phoneTheme: "day",
     typingSpeed: DEFAULT_TYPING_SPEED, clipHolds: new Map(),
   };
   let avatarLibraryView;
@@ -204,7 +207,7 @@
     avatar: avatarIdentity,
     drawRow: (event, assets) => drawEvent(event, assets, false),
     clock: () => phoneTime.textContent,
-    wallpaper: () => draft.wallpaper,
+    wallpaper: wallpaperAppearance,
   });
 
   function node(tag, className, content) {
@@ -230,9 +233,9 @@
     warning.hidden = !message;
   }
 
-  function safeImages(raw) {
+  function safeImages(raw, maxTotal = MAX_IMAGE_TOTAL, label = "图片和表情") {
     if (!Array.isArray(raw)) throw new Error("素材清单格式不正确。");
-    if (raw.length > MAX_IMAGES) throw new Error(`最多可保存 ${MAX_IMAGES} 张自定义图片和表情。`);
+    if (raw.length > MAX_IMAGES) throw new Error(`最多可保存 ${MAX_IMAGES} 张自定义${label}。`);
     const ids = new Set();
     let total = 0;
     return raw.map((image) => {
@@ -242,7 +245,7 @@
         throw new Error("素材无效或超出大小限制。");
       }
       total += image.data.length;
-      if (total > MAX_IMAGE_TOTAL) throw new Error("图片素材总大小超出限制。");
+      if (total > maxTotal) throw new Error(`${label}素材总大小超出限制。`);
       ids.add(image.id);
       const name = typeof image.name === "string" ? image.name.trim().slice(0, 90) : "";
       const result = { id: image.id, name: name || "图片素材", data: image.data };
@@ -251,20 +254,29 @@
     });
   }
 
-  function readImageLibrary(raw, images) {
+  function imageBytes(images) {
+    return images.reduce((total, item) => total + item.data.length, 0);
+  }
+
+  function readImageLibrary(raw, images, builtIns = STOCK_PICTURES) {
     const stock = new Map();
+    const builtInIds = new Set(builtIns.map((item) => item.id));
     for (const record of Array.isArray(raw?.stock) ? raw.stock : []) {
-      if (STOCK_MEDIA.get(record?.id)?.category !== "images") continue;
+      if (!builtInIds.has(record?.id)) continue;
       const name = typeof record.name === "string" ? record.name.trim().slice(0, 90) : "";
       const hidden = record.hidden === true;
       if (name || hidden) stock.set(record.id, { name, hidden });
     }
     const ids = new Set([
-      ...STOCK_PICTURES.filter((item) => !stock.get(item.id)?.hidden).map((item) => item.id),
+      ...builtIns.filter((item) => !stock.get(item.id)?.hidden).map((item) => item.id),
       ...images.filter((image) => !image.kind).map((image) => image.id),
     ]);
     const order = Array.isArray(raw?.order) ? [...new Set(raw.order.filter((id) => ids.has(id)))] : [];
     return { order, stock };
+  }
+
+  function serializeImageLibrary({ order, stock }) {
+    return { order, stock: Array.from(stock, ([id, record]) => ({ id, ...record })) };
   }
 
   function readPictureZooms(raw, script) {
@@ -290,11 +302,23 @@
     }));
   }
 
-  function readWallpaper(raw) {
-    const custom = raw?.custom == null ? null : safeImages([{ ...raw.custom, id: "wallpaper" }])[0];
-    const selected = WALLPAPERS.has(raw?.selected) || (raw?.selected === "custom" && custom)
-      ? raw.selected : "default";
-    return { selected, custom };
+  function fallbackWallpaperId(visible) {
+    return visible.find((item) => item.id === "default")?.id ?? visible[0]?.id ?? "default";
+  }
+
+  function readWallpaper(raw, images) {
+    const legacyAssets = raw?.custom == null ? [] : [
+      { id: "wp-legacy", name: raw.custom.name, data: raw.custom.data },
+    ];
+    const assets = safeImages(raw?.assets ?? legacyAssets, MAX_VISUAL_IMAGE_TOTAL - imageBytes(images), "手机背景");
+    if (assets.some((item) => item.kind || !/^wp-[a-z0-9_-]+$/i.test(item.id))) {
+      throw new Error("手机背景素材编号无效。");
+    }
+    const library = readImageLibrary(raw?.library, assets, STOCK_WALLPAPERS);
+    const visible = orderedImageAssets(STOCK_WALLPAPERS, assets, library);
+    const desired = raw?.selected === "custom" ? "wp-legacy" : raw?.selected;
+    const selected = visible.some((item) => item.id === desired) ? desired : fallbackWallpaperId(visible);
+    return { selected, assets, library };
   }
 
   function readAvatars(raw) {
@@ -354,12 +378,12 @@
     const media = portable ? list.map((record) => record?.id) : list;
     if (!media.every((id) => typeof id === "string" && USER_MEDIA_ID.test(id)) ||
         new Set(media).size !== media.length) throw new Error("音视频素材编号无效。");
-    const wallpaper = readWallpaper(raw.wallpaper);
+    const images = safeImages(raw.images ?? []);
+    const wallpaper = readWallpaper(raw.wallpaper, images);
     const avatars = readAvatars(raw.avatars ?? []);
     const phoneTheme = raw.phoneTheme === "night" ? "night" : "day";
     const typingSpeed = validTypingSpeed(raw.typingSpeed);
     const clipHolds = readClipHolds(raw.clipHolds, raw.script);
-    const images = safeImages(raw.images ?? []);
     const imageLibrary = readImageLibrary(raw.imageLibrary, images);
     const pictureZooms = readPictureZooms(raw.pictureZooms, raw.script);
     const audioLevels = readAudioLevels(raw.audioLevels);
@@ -367,12 +391,12 @@
   }
 
   function snapshot() {
-    const { title, script, images, media, wallpaper, phoneTheme, typingSpeed, audioLevels } = draft;
+    const { title, script, images, media, phoneTheme, typingSpeed, audioLevels } = draft;
     const avatars = Array.from(draft.avatars, ([speaker, value]) => AVATAR_ID.test(value)
       ? { speaker, assetId: value } : { speaker, data: value });
     const clipHolds = Array.from(draft.clipHolds, ([line, hold]) => ({ line, ...hold })).sort((a, b) => a.line - b.line);
-    const { order, stock } = draft.imageLibrary;
-    const imageLibrary = { order, stock: Array.from(stock, ([id, record]) => ({ id, ...record })) };
+    const imageLibrary = serializeImageLibrary(draft.imageLibrary);
+    const wallpaper = { ...draft.wallpaper, library: serializeImageLibrary(draft.wallpaper.library) };
     const pictureZooms = Array.from(draft.pictureZooms, ([line, zoom]) => ({ line, ...zoom }));
     return { version: 2, title, script, images, imageLibrary, media, wallpaper, avatars, phoneTheme, typingSpeed, clipHolds, pictureZooms, audioLevels };
   }
@@ -1731,11 +1755,16 @@
     return tile;
   }
 
+  function wallpaperAppearance() {
+    const { selected, assets } = draft.wallpaper;
+    return { selected, src: assets.find((item) => item.id === selected)?.data };
+  }
+
   function applyWallpaper() {
-    const { selected, custom } = draft.wallpaper;
-    messages.dataset.wallpaper = selected;
-    if (selected === "custom" && custom) {
-      messages.style.setProperty("--chat-wallpaper-image", `url("${custom.data}")`);
+    const { selected, src } = wallpaperAppearance();
+    messages.dataset.wallpaper = src ? "custom" : selected;
+    if (src) {
+      messages.style.setProperty("--chat-wallpaper-image", `url("${src}")`);
     } else {
       messages.style.removeProperty("--chat-wallpaper-image");
     }
@@ -1757,14 +1786,14 @@
     queueSave();
   }
 
-  function wallpaperTile(id, name, image) {
+  function wallpaperTile({ id, name, data }) {
     const tile = node("button", "wallpaper-tile");
     tile.type = "button";
     tile.dataset.wallpaper = id;
     tile.setAttribute("aria-pressed", String(draft.wallpaper.selected === id));
     tile.setAttribute("aria-label", `设为${name}聊天背景`);
     const swatch = node("span", "wallpaper-swatch");
-    if (image) swatch.style.setProperty("--chat-wallpaper-image", `url("${image}")`);
+    if (data) swatch.style.setProperty("--chat-wallpaper-image", `url("${data}")`);
     tile.append(swatch, node("span", "asset-label", name));
     tile.addEventListener("click", () => selectWallpaper(id));
     return tile;
@@ -1815,16 +1844,16 @@
     return entry;
   }
 
-  function stockPicture(item) {
-    const name = draft.imageLibrary.stock.get(item.id)?.name;
+  function stockPicture(item, library = draft.imageLibrary) {
+    const name = library.stock.get(item.id)?.name;
     return name ? { ...item, name } : item;
   }
 
-  function galleryPictures() {
-    const { stock, order } = draft.imageLibrary;
+  function orderedImageAssets(builtIns, images, library) {
+    const { stock, order } = library;
     const pictures = [
-      ...STOCK_PICTURES.filter((item) => !stock.get(item.id)?.hidden).map(stockPicture),
-      ...draft.images.filter((image) => !image.kind),
+      ...builtIns.filter((item) => !stock.get(item.id)?.hidden).map((item) => stockPicture(item, library)),
+      ...images.filter((image) => !image.kind),
     ];
     const remaining = new Map(pictures.map((item) => [item.id, item]));
     const ordered = [];
@@ -1834,6 +1863,14 @@
       remaining.delete(id);
     }
     return [...ordered, ...remaining.values()];
+  }
+
+  function galleryPictures(category = "images") {
+    if (category === "wallpaper") {
+      const { assets, library } = draft.wallpaper;
+      return orderedImageAssets(STOCK_WALLPAPERS, assets, library);
+    }
+    return orderedImageAssets(STOCK_PICTURES, draft.images, draft.imageLibrary);
   }
 
   function savePictureChanges(refreshPreview = false) {
@@ -1847,44 +1884,56 @@
     flush();
   }
 
-  function deletePicture(id) {
-    const picture = galleryPictures().find((item) => item.id === id);
+  function deletePicture(id, category = "images") {
+    const picture = galleryPictures(category).find((item) => item.id === id);
     if (!picture) return;
-    const { stock, order } = draft.imageLibrary;
-    if (picture.category === "images") {
+    const isWallpaper = category === "wallpaper";
+    const library = isWallpaper ? draft.wallpaper.library : draft.imageLibrary;
+    const { stock, order } = library;
+    const isBuiltIn = picture.category === category;
+    if (isBuiltIn) {
       stock.set(id, { ...stock.get(id), hidden: true });
     } else {
-      const reference = timeline.events.find((event) => event.type === "image" && event.text === id);
+      const reference = !isWallpaper && timeline.events.find((event) => event.type === "image" && event.text === id);
       const message = reference
         ? `第 ${reference.line} 行引用了「${picture.name}」。删掉后，使用这张图的片段会缺少素材。继续删除？`
         : `删除「${picture.name}」？`;
       if (!window.confirm(message)) return;
-      draft.images = draft.images.filter((image) => image.id !== id);
+      if (isWallpaper) draft.wallpaper.assets = draft.wallpaper.assets.filter((image) => image.id !== id);
+      else draft.images = draft.images.filter((image) => image.id !== id);
     }
-    draft.imageLibrary.order = order.filter((entry) => entry !== id);
-    savePictureChanges(picture.category !== "images");
+    library.order = order.filter((entry) => entry !== id);
+    if (isWallpaper && draft.wallpaper.selected === id) {
+      draft.wallpaper.selected = fallbackWallpaperId(galleryPictures("wallpaper"));
+      applyWallpaper();
+    }
+    savePictureChanges(!isWallpaper && !isBuiltIn);
   }
 
-  function renamePicture(id, name) {
-    const picture = galleryPictures().find((item) => item.id === id);
+  function renamePicture(id, name, category = "images") {
+    const picture = galleryPictures(category).find((item) => item.id === id);
     const title = name.trim().slice(0, 90);
     if (!picture || !title || title === picture.name) return;
-    if (picture.category === "images") {
-      const { stock } = draft.imageLibrary;
+    const isWallpaper = category === "wallpaper";
+    if (picture.category === category) {
+      const { stock } = isWallpaper ? draft.wallpaper.library : draft.imageLibrary;
       stock.set(id, { ...stock.get(id), name: title });
+    } else if (isWallpaper) {
+      draft.wallpaper.assets = draft.wallpaper.assets.map((image) => image.id === id ? { ...image, name: title } : image);
     } else {
       draft.images = draft.images.map((image) => image.id === id ? { ...image, name: title } : image);
     }
-    savePictureChanges(true);
+    savePictureChanges(!isWallpaper);
   }
 
-  function movePicture(id, targetId, placement) {
-    const previous = galleryPictures().map((item) => item.id);
+  function movePicture(id, targetId, placement, category = "images") {
+    const previous = galleryPictures(category).map((item) => item.id);
     if (id === targetId || !previous.includes(id) || !previous.includes(targetId)) return;
     const order = previous.filter((item) => item !== id);
     order.splice(order.indexOf(targetId) + (placement === "after" ? 1 : 0), 0, id);
     if (order.every((item, index) => item === previous[index])) return;
-    draft.imageLibrary.order = order;
+    const library = category === "wallpaper" ? draft.wallpaper.library : draft.imageLibrary;
+    library.order = order;
     savePictureChanges();
   }
 
@@ -1893,10 +1942,11 @@
     const choosingAvatars = assetTab === "avatars";
     const stickerCategory = assetTab === "emoji" || assetTab === "stickers";
     const choosingImages = assetTab === "images";
+    const choosingWallpaper = assetTab === "wallpaper";
     const choosingAudio = AUDIO_FILTERS.has(assetTab);
     const canPaste = IMAGE_PASTE_CATEGORIES.has(assetTab);
     uploadLabel.textContent = choosingAudio ? "添加音频"
-      : assetTab === "wallpaper" ? "添加背景" : stickerCategory ? "添加表情" : "添加图片";
+      : choosingWallpaper ? "添加背景" : stickerCategory ? "添加表情" : "添加图片";
     pasteMaterial.hidden = !canPaste;
     cropSticker.hidden = assetTab !== "stickers";
     uploadMaterial.hidden = choosingAvatars;
@@ -1904,11 +1954,13 @@
     audioFilters.hidden = !choosingAudio;
     avatarLibraryTools.hidden = !choosingAvatars;
     avatarLibraryView = null;
-    gallery.setAttribute("aria-label", choosingAvatars ? "为选定角色设置头像" : "点击素材插入剧本");
+    gallery.setAttribute("aria-label", choosingAvatars ? "为选定角色设置头像"
+      : choosingWallpaper ? "点击应用手机背景" : "点击素材插入剧本");
     assetTypeNote.hidden = !canPaste;
     assetTypeNote.textContent = assetTab === "stickers" ? "可粘贴图片、导入 GIF，或从聊天截图裁切。"
       : stickerCategory ? "内置 WeChat Online 表情，也可粘贴小表情图片。"
-        : choosingImages ? "截图后可粘贴。右键图片重命名，拖动图片调整顺序。" : "";
+        : choosingImages ? "截图后可粘贴。右键图片重命名，拖动图片调整顺序。"
+          : choosingWallpaper ? "可粘贴图片。点击卡片应用背景，右键改名，拖动排序。" : "";
     for (const button of tabs.querySelectorAll("[data-assets]")) {
       button.setAttribute("aria-pressed", String(button.dataset.assets === (choosingAudio ? "audio" : assetTab)));
     }
@@ -1936,9 +1988,10 @@
       for (const image of [...draft.images.filter((image) => image.kind === "sticker"), ...stock]) {
         items.append(assetButton(image.name, image.src || image.data, () => insertLine(`[表情包] ${image.id}`), true));
       }
-    } else if (assetTab === "wallpaper") {
-      for (const [id, name] of WALLPAPERS) items.append(wallpaperTile(id, name));
-      if (draft.wallpaper.custom) items.append(wallpaperTile("custom", "自定义图片", draft.wallpaper.custom.data));
+    } else if (choosingWallpaper) {
+      for (const image of galleryPictures("wallpaper")) {
+        items.append(imageLibraryControls.createCard(image, wallpaperTile(image), "wallpaper"));
+      }
     } else if (choosingImages) {
       for (const image of galleryPictures()) {
         const tile = assetButton(image.name, image.src || image.data, () => insertLine(`[图片] ${image.id}`), true);
@@ -1953,7 +2006,9 @@
       }
     }
     if (!items.childNodes.length) {
-      items.append(node("div", "asset-empty", `添加${choosingImages ? "图片" : "音频"}后，可点击素材插入剧本`));
+      const emptyText = choosingWallpaper ? "添加图片后，点击卡片应用手机背景。"
+        : `添加${choosingImages ? "图片" : "音频"}后，可点击素材插入剧本`;
+      items.append(node("div", "asset-empty", emptyText));
     }
     gallery.replaceChildren(items);
   }
@@ -2002,28 +2057,40 @@
   }
 
   async function addImages(files, category = "images") {
+    const targetDraft = draft;
+    const isWallpaper = category === "wallpaper";
     let added = false;
     const failures = [];
     const kind = category === "stickers" ? "sticker" : category === "emoji" ? "expression" : undefined;
     for (const file of files) {
       try {
         const data = await prepareImage(file, Boolean(kind));
-        if (draft.images.some((image) => image.kind === kind && image.data === data)) continue;
-        const next = [...draft.images, {
-          id: "img-" + (typeof crypto.randomUUID === "function" ? crypto.randomUUID() :
+        if (draft !== targetDraft) return false;
+        const existing = isWallpaper ? draft.wallpaper.assets : draft.images;
+        if (existing.some((image) => image.kind === kind && image.data === data)) continue;
+        const image = {
+          id: (isWallpaper ? "wp-" : "img-") + (typeof crypto.randomUUID === "function" ? crypto.randomUUID() :
             `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`),
           name: file.name.slice(0, 90),
           data,
           kind,
-        }];
-        draft.images = safeImages(next);
+        };
+        if (isWallpaper) {
+          const budget = MAX_VISUAL_IMAGE_TOTAL - imageBytes(draft.images);
+          draft.wallpaper.assets = safeImages([...existing, image], budget, "手机背景");
+          draft.wallpaper.selected = image.id;
+        } else {
+          const budget = Math.min(MAX_IMAGE_TOTAL, MAX_VISUAL_IMAGE_TOTAL - imageBytes(draft.wallpaper.assets));
+          draft.images = safeImages([...existing, image], budget);
+        }
         added = true;
       } catch (error) {
         failures.push(error.message || "图片导入失败。");
       }
     }
     if (added) {
-      if (kind === "expression") {
+      if (isWallpaper) applyWallpaper();
+      else if (kind === "expression") {
         const wasRunning = running;
         applyScript(time >= timeline.duration, false, time);
         if (wasRunning && time < timeline.duration - 0.03) toggle();
@@ -2040,22 +2107,9 @@
     return added || !failures.length;
   }
 
-  async function addWallpaper(file) {
-    try {
-      const data = await prepareImage(file);
-      draft.wallpaper.custom = { id: "wallpaper", name: file.name.slice(0, 90), data };
-      selectWallpaper("custom");
-      if (assetTab === "wallpaper") drawGallery();
-      announcement = "";
-    } catch (error) {
-      announcement = error.message || "聊天背景导入失败。";
-    }
-    setWarning();
-  }
-
   async function importClipboardImages() {
     const category = assetTab;
-    const label = category === "images" ? "图片" : "表情";
+    const label = category === "wallpaper" ? "背景图片" : category === "images" ? "图片" : "表情";
     try {
       const items = await navigator.clipboard.read();
       const files = [];
@@ -2154,8 +2208,7 @@
     const category = material.dataset.uploadCategory;
     material.value = "";
     if (!files.length) return;
-    if (category === "wallpaper") await addWallpaper(files[0]);
-    else if (Object.hasOwn(MEDIA_GROUPS, category)) await addMedia(files, category);
+    if (Object.hasOwn(MEDIA_GROUPS, category)) await addMedia(files, category);
     else await addImages(files, category);
   }
 
@@ -2311,7 +2364,8 @@
       const candidate = readDraft(raw, true);
       const records = restorePortableMedia(raw);
       const alreadyEdited = draft.script !== DEFAULT_SCRIPT || draft.title !== DEFAULT_TITLE || draft.images.length ||
-        draft.media.length || draft.wallpaper.selected !== "default" || draft.wallpaper.custom || draft.avatars.size ||
+        draft.media.length || draft.wallpaper.selected !== "default" || draft.wallpaper.assets.length ||
+        draft.wallpaper.library.order.length || draft.wallpaper.library.stock.size || draft.avatars.size ||
         draft.phoneTheme !== "day" || draft.typingSpeed !== DEFAULT_TYPING_SPEED || draft.clipHolds.size ||
         draft.imageLibrary.order.length || draft.imageLibrary.stock.size || draft.pictureZooms.size ||
         [...AUDIO_FILTERS].some((type) => draft.audioLevels[type] !== DEFAULT_AUDIO_LEVELS[type]);
@@ -2513,7 +2567,6 @@
   }
   function openMaterialPicker(category) {
     material.dataset.uploadCategory = category;
-    material.multiple = category !== "wallpaper";
     material.accept = category === "video" ? "video/mp4,video/webm,.mp4,.webm"
       : AUDIO_FILTERS.has(category) ? "audio/*,.mp3,.wav,.m4a,.aac,.ogg,.opus,.flac,.webm"
         : "image/png,image/jpeg,image/webp,image/gif,image/avif";

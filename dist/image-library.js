@@ -15,19 +15,21 @@
 
   function create(gallery, { onDelete, onRename, onMove }) {
     let openCard;
-    let renamingId;
+    let renamingAsset;
     let draggedCard;
     let dropCard;
 
-    const cards = () => [...gallery.querySelectorAll(".image-library-card")];
-    const focusTile = (id) => cards().find((card) => card.dataset.imageId === id)
-      ?.querySelector(".asset-tile")?.focus({ preventScroll: true });
+    const assetFor = (card) => ({ id: card.dataset.imageId, category: card.dataset.imageCategory });
+    const cards = (category) => [...gallery.querySelectorAll(".image-library-card")]
+      .filter((card) => card.dataset.imageCategory === category);
+    const focusTile = ({ id, category }) => cards(category).find((card) => card.dataset.imageId === id)
+      ?.querySelector(".asset-tile, .wallpaper-tile")?.focus({ preventScroll: true });
 
     const menu = document.createElement("div");
     menu.className = "image-library-menu";
     menu.hidden = true;
     menu.setAttribute("role", "menu");
-    menu.setAttribute("aria-label", "图片选项");
+    menu.setAttribute("aria-label", "素材选项");
     const renameAction = makeButton("", "重命名");
     const earlierAction = makeButton("", "前移");
     const laterAction = makeButton("", "后移");
@@ -43,8 +45,8 @@
     dialog.setAttribute("aria-labelledby", "image-library-rename-title");
     dialog.innerHTML = `
       <form>
-        <h2 id="image-library-rename-title">重命名图片</h2>
-        <label for="image-library-name">图片名称</label>
+        <h2 id="image-library-rename-title">重命名素材</h2>
+        <label for="image-library-name">素材名称</label>
         <input id="image-library-name" name="name" type="text" maxlength="90" required>
         <div class="image-library-rename-actions">
           <button type="button" class="button button-light">取消</button>
@@ -62,15 +64,15 @@
       openCard = undefined;
       menu.hidden = true;
       card.querySelector(".image-library-more").setAttribute("aria-expanded", "false");
-      if (restoreFocus) focusTile(card.dataset.imageId);
+      if (restoreFocus) focusTile(assetFor(card));
     }
 
     function openMenu(card, x, y) {
       closeMenu();
-      const pictureCards = cards();
-      const index = pictureCards.indexOf(card);
+      const categoryCards = cards(card.dataset.imageCategory);
+      const index = categoryCards.indexOf(card);
       earlierAction.disabled = index === 0;
-      laterAction.disabled = index === pictureCards.length - 1;
+      laterAction.disabled = index === categoryCards.length - 1;
       openCard = card;
       card.querySelector(".image-library-more").setAttribute("aria-expanded", "true");
       menu.hidden = false;
@@ -85,7 +87,7 @@
         closeMenu();
         return;
       }
-      renamingId = card.dataset.imageId;
+      renamingAsset = assetFor(card);
       nameInput.value = card.querySelector(".asset-label").textContent;
       nameInput.setCustomValidity("");
       closeMenu();
@@ -94,10 +96,10 @@
     });
 
     function finishRename() {
-      const id = renamingId;
-      renamingId = undefined;
+      const asset = renamingAsset;
+      renamingAsset = undefined;
       dialog.close();
-      return id;
+      return asset;
     }
     form.querySelector(".button-light").addEventListener("click", () => focusTile(finishRename()));
     dialog.addEventListener("cancel", (event) => {
@@ -109,25 +111,26 @@
       event.preventDefault();
       const name = nameInput.value.trim();
       if (!name) {
-        nameInput.setCustomValidity("请输入图片名称。");
+        nameInput.setCustomValidity("请输入素材名称。");
         nameInput.reportValidity();
         return;
       }
-      const id = finishRename();
-      onRename(id, name);
-      focusTile(id);
+      const asset = finishRename();
+      onRename(asset.id, name, asset.category);
+      focusTile(asset);
     });
 
     function moveFromMenu(offset, placement) {
       const card = openCard;
       if (!card) return;
-      const pictureCards = cards();
-      const index = pictureCards.indexOf(card);
-      const target = index < 0 ? undefined : pictureCards[index + offset];
+      const asset = assetFor(card);
+      const categoryCards = cards(asset.category);
+      const index = categoryCards.indexOf(card);
+      const target = index < 0 ? undefined : categoryCards[index + offset];
       closeMenu();
       if (!target) return;
-      onMove(card.dataset.imageId, target.dataset.imageId, placement);
-      focusTile(card.dataset.imageId);
+      onMove(asset.id, target.dataset.imageId, placement, asset.category);
+      focusTile(asset);
     }
     earlierAction.addEventListener("click", () => moveFromMenu(-1, "before"));
     laterAction.addEventListener("click", () => moveFromMenu(1, "after"));
@@ -171,7 +174,8 @@
     function dropTarget(event) {
       if (!draggedCard || !gallery.contains(draggedCard)) return;
       const card = event.target.closest(".image-library-card");
-      if (!card || card === draggedCard || card.parentElement !== gallery) return;
+      if (!card || card === draggedCard || card.parentElement !== gallery ||
+          card.dataset.imageCategory !== draggedCard.dataset.imageCategory) return;
       const bounds = card.getBoundingClientRect();
       return { card, placement: event.clientX < bounds.left + bounds.width / 2 ? "before" : "after" };
     }
@@ -190,28 +194,35 @@
       const target = dropTarget(event);
       if (!target) return;
       event.preventDefault();
-      const id = draggedCard.dataset.imageId;
+      const asset = assetFor(draggedCard);
       clearDrag();
-      onMove(id, target.card.dataset.imageId, target.placement);
-      focusTile(id);
+      onMove(asset.id, target.card.dataset.imageId, target.placement, asset.category);
+      focusTile(asset);
     });
 
-    function createCard(image, tile) {
+    new MutationObserver(() => {
+      if (openCard && openCard.parentElement !== gallery) closeMenu();
+      if (draggedCard && draggedCard.parentElement !== gallery) clearDrag();
+      else if (dropCard && dropCard.parentElement !== gallery) showDrop();
+    }).observe(gallery, { childList: true });
+
+    function createCard(image, tile, category = "images") {
       const card = document.createElement("div");
       card.className = "image-library-card";
       card.dataset.imageId = image.id;
+      card.dataset.imageCategory = category;
       const remove = makeButton("image-library-delete", "×", `删除${image.name}`);
       const more = makeButton("image-library-more", "⋯", `${image.name}的选项`);
       more.setAttribute("aria-haspopup", "menu");
       more.setAttribute("aria-expanded", "false");
       remove.addEventListener("click", () => {
         closeMenu();
-        const index = cards().indexOf(card);
-        onDelete(image.id);
+        const index = cards(category).indexOf(card);
+        onDelete(image.id, category);
         if (!card.isConnected) {
-          const remaining = cards();
+          const remaining = cards(category);
           const next = remaining[Math.min(index, remaining.length - 1)];
-          if (next) focusTile(next.dataset.imageId);
+          if (next) focusTile(assetFor(next));
         }
       });
       more.addEventListener("click", () => {
@@ -233,7 +244,8 @@
         openMenu(card, bounds.left, bounds.top);
       });
       tile.draggable = true;
-      tile.querySelector("img").draggable = false;
+      const thumbnail = tile.querySelector("img");
+      if (thumbnail) thumbnail.draggable = false;
       tile.addEventListener("dragstart", (event) => {
         if (!event.dataTransfer) return;
         closeMenu();
