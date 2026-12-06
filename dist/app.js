@@ -803,18 +803,6 @@
     return JSON.stringify([characterName(speaker), type, id]);
   }
 
-  function pictureZoomAt(line, target) {
-    const zoom = draft.pictureZooms.get(line);
-    if (zoom?.id === target.text && zoom.speaker === target.speaker) return zoom;
-  }
-
-  function pictureViewWithinClip(target, zoom = pictureZoomAt(target.line, target)) {
-    const lead = Math.min(0.42, target.duration * 0.22);
-    const press = Math.min(MEDIA_PRESS_TIME, target.duration * 0.18);
-    const at = target.at + lead;
-    return { target, zoom, zoomLine: target.line, inline: true, at, openAt: at + press, duration: target.duration - lead };
-  }
-
   function parse(script) {
     const events = [];
     const steps = [];
@@ -822,7 +810,6 @@
     const lineEvents = new Map();
     const attachments = new Map();
     const clickedVideos = new Set();
-    const clickedPictures = new Set();
     const audioEvents = [];
     const errors = [];
     const members = new Set();
@@ -911,14 +898,8 @@
         const media = target.media ?? assets.get(id);
         pendingView = add("viewMedia", media.name, target.speaker);
         pendingView.target = target;
-        if (type === "image") {
-          const fallback = !clickedPictures.has(target) && pictureZoomAt(target.line, target);
-          const savedZoom = pictureZoomAt(lineNumber, target);
-          pendingView.zoom = savedZoom || fallback || undefined;
-          pendingView.zoomLine = !savedZoom && fallback ? target.line : lineNumber;
-          if (fallback) pendingView.fallbackZoomLine = target.line;
-          clickedPictures.add(target);
-        }
+        const savedZoom = draft.pictureZooms.get(lineNumber);
+        if (type === "image" && savedZoom?.id === id && savedZoom.speaker === target.speaker) pendingView.zoom = savedZoom;
         views.push(pendingView);
         if (type === "video") clickedVideos.add(target);
         continue;
@@ -1022,12 +1003,6 @@
     for (const view of views) {
       if (view.savedViewHold && view.savedViewHold.baseline !== view.authoredHold) draft.clipHolds.delete(view.line);
     }
-    for (const event of events) {
-      if (event.type !== "image" || event.appearance || clickedPictures.has(event)) continue;
-      const zoom = pictureZoomAt(event.line, event);
-      if (zoom) views.push(pictureViewWithinClip(event, zoom));
-    }
-    views.sort((left, right) => left.at - right.at);
     const phoneHistory = window.MujianPhoneSurfaces.history(events, sceneTime, characterName, isOwn);
     const avatarCharacters = [...new Set([...members, ...events
       .filter(event => event.type === "privateMessage").map(event => event.recipient ?? event.speaker)])];
@@ -1168,15 +1143,13 @@
   function editPictureZoom() {
     const view = currentPictureView();
     if (!view || running) return;
-    if (!view.inline) {
-      if (mediaViewer.isManual) {
-        manualPictureView = undefined;
-        mediaViewer.close();
-      }
-      time = view.openAt;
-      dismissedView = undefined;
-      draw(true, true);
+    if (mediaViewer.isManual) {
+      manualPictureView = undefined;
+      mediaViewer.close();
     }
+    time = view.openAt;
+    dismissedView = undefined;
+    draw(true, true);
     const hold = view.at + view.duration - view.openAt;
     const settings = view.zoom ?? {
       scale: 2, offset: Math.min(0.7, hold * 0.3),
@@ -1197,20 +1170,15 @@
     if (!view) return;
     if (settings) {
       view.zoom = { ...settings, id: view.target.text, speaker: view.target.speaker };
-      draft.pictureZooms.set(view.zoomLine, view.zoom);
+      draft.pictureZooms.set(view.line, view.zoom);
     } else {
       view.zoom = undefined;
-      draft.pictureZooms.delete(view.zoomLine);
-      if (view.fallbackZoomLine) draft.pictureZooms.delete(view.fallbackZoomLine);
+      draft.pictureZooms.delete(view.line);
     }
     closeZoomEditor();
     const effect = zoomPlayback(view, view.zoom);
-    const previewTime = effect ? Math.min(view.at + view.duration - 0.001, view.openAt + effect.offset + effect.duration) : view.openAt;
-    if (view.inline) applyScript(false, true, previewTime);
-    else {
-      time = previewTime;
-      draw(true, true);
-    }
+    time = effect ? Math.min(view.at + view.duration - 0.001, view.openAt + effect.offset + effect.duration) : view.openAt;
+    draw(true, true);
     queueSave();
     flush();
   }
@@ -1775,7 +1743,7 @@
       editor.value = script;
     }
     draft.clipHolds = remapLineSettings(draft.clipHolds, script, edit);
-    draft.pictureZooms = remapLineSettings(draft.pictureZooms, script, edit, true);
+    draft.pictureZooms = remapLineSettings(draft.pictureZooms, script, edit);
     draft.stickerSizes = remapLineSettings(draft.stickerSizes, script, edit, true);
     draft.script = script;
     announcement = "";
@@ -2721,9 +2689,7 @@
       setPlaying(false);
       stopAudition();
       mediaViewer.open(attachmentPreview(attachment));
-      manualPictureView = attachment.type === "image" && !attachment.appearance
-        ? timeline.views.find((view) => view.target === attachment) ?? pictureViewWithinClip(attachment)
-        : undefined;
+      manualPictureView = timeline.views.find((view) => view.target === attachment && view.target.type === "image");
       updateZoomAvailability();
       return;
     }
