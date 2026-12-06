@@ -3,7 +3,7 @@
   min-inline-size: 0;
 }
 
-.image-library-card :is(.asset-tile, .wallpaper-tile) { cursor: grab; }
+.image-library-card :is(.asset-tile, .wallpaper-tile, .avatar-option) { cursor: grab; }
 .image-library-card .asset-visual {
   min-height: 0;
   aspect-ratio: 4 / 3;
@@ -12,7 +12,7 @@
   height: 100%;
   user-select: none;
 }
-.image-library-card.is-dragging :is(.asset-tile, .wallpaper-tile) { opacity: .48; }
+.image-library-card.is-dragging :is(.asset-tile, .wallpaper-tile, .avatar-option) { opacity: .48; }
 
 .image-library-card[data-image-drop]::after {
   position: absolute;

@@ -31,9 +31,10 @@
     });
   }
 
-  function mount(host, { selected, onSelect } = {}) {
-    const catalog = getCatalog();
-    const categories = [...new Set(catalog.map(asset => asset.category))];
+  function mount(host, { selected, onSelect, catalog, wrapOption } = {}) {
+    const defaultCatalog = getCatalog();
+    const available = catalog ?? defaultCatalog;
+    const categories = [...new Set([...defaultCatalog, ...available].map(asset => asset.category))];
     const collection = node("div", "avatar-collection");
     const filters = node("div", "avatar-filters");
     filters.setAttribute("role", "group");
@@ -60,7 +61,14 @@
     }
 
     function setTabStop(item) {
-      for (const option of byId.values()) option.tabIndex = option === item ? 0 : -1;
+      for (const option of byId.values()) {
+        const tabIndex = option === item ? 0 : -1;
+        option.tabIndex = tabIndex;
+        if (option.parentElement === grid) continue;
+        for (const control of option.parentElement.querySelectorAll("button:not(.avatar-option)")) {
+          control.tabIndex = tabIndex;
+        }
+      }
     }
 
     async function choose(assetId) {
@@ -83,7 +91,7 @@
       active = category;
       categoryByHost.set(host, category);
       for (const [key, filter] of byCategory) filter.setAttribute("aria-pressed", String(key === category));
-      const visible = category === ALL ? catalog : catalog.filter(asset => asset.category === category);
+      const visible = category === ALL ? available : available.filter(asset => asset.category === category);
       const items = document.createDocumentFragment();
       byId.clear();
       for (const asset of visible) {
@@ -99,10 +107,12 @@
         picture.draggable = false;
         item.append(picture, node("span", "avatar-option-name", asset.name));
         byId.set(asset.id, item);
-        items.append(item);
+        items.append(wrapOption ? wrapOption(asset, item) : item);
       }
       grid.replaceChildren(items);
       grid.scrollTop = 0;
+      status.textContent = category === ALL ? "没有可选头像。" : "这个分类没有可选头像。";
+      status.hidden = Boolean(visible.length);
       setSelected(currentSelection);
       setTabStop(byId.get(currentSelection) ?? byId.values().next().value);
     }
@@ -121,6 +131,10 @@
       choose(item.dataset.avatarId);
     });
 
+    grid.addEventListener("focusin", event => {
+      if (event.target.matches(".avatar-option")) setTabStop(event.target);
+    });
+
     grid.addEventListener("keydown", event => {
       const directions = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"];
       if (!directions.includes(event.key) || !event.target.matches(".avatar-option")) return;
@@ -135,17 +149,12 @@
       items[index].focus();
     });
 
-    if (catalog.length) showCategory(active);
-    else {
-      filters.hidden = true;
-      grid.hidden = true;
-      status.textContent = "头像图库暂未载入。";
-      status.hidden = false;
-    }
+    filters.hidden = !categories.length;
+    showCategory(active);
     return { setSelected };
   }
 
-  function open({ speaker, selected, onSelect } = {}) {
+  function open({ speaker, selected, onSelect, catalog } = {}) {
     if (typeof onSelect !== "function") return;
     if (activeDialog?.open) activeDialog.close();
     const previousFocus = document.activeElement;
@@ -164,6 +173,7 @@
 
     mount(body, {
       selected,
+      catalog,
       async onSelect(assetId) {
         const applied = await onSelect(assetId);
         if (applied !== false && dialog.open) dialog.close();
@@ -180,5 +190,5 @@
     dialog.showModal();
   }
 
-  window.MujianAvatarPicker = { mount, open };
+  window.MujianAvatarPicker = { getCatalog, mount, open };
 })();

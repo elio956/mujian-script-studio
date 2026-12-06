@@ -99,6 +99,19 @@
 .asset-grid[data-category="avatars"] .avatar-filters { position: sticky; z-index: 1; inset-block-start: 0; background: var(--paper, #f9faf4); }
 .asset-grid[data-category="avatars"] .avatar-options { grid-template-columns: repeat(auto-fill, minmax(55px, 1fr)); gap: 6px; padding: 2px; }
 .asset-grid[data-category="avatars"] .avatar-option { padding: 3px 3px 5px; }
+.avatar-options > .image-library-card > .avatar-option { inline-size: 100%; }
+.avatar-options > .image-library-card .avatar-option[aria-pressed="true"]::after {
+  inset-block-start: auto;
+  inset-block-end: 1.4rem;
+  inset-inline-end: 5px;
+  inline-size: 17px;
+  block-size: 17px;
+  line-height: 15px;
+}
+.avatar-options > .image-library-card :is(.image-library-delete, .image-library-more) {
+  inline-size: 21px;
+  block-size: 21px;
+}
 
 #avatar-library-tools { min-inline-size: 0; }
 #avatar-library-tools select {

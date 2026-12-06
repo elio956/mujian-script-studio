@@ -23,11 +23,12 @@
     const cards = (category) => [...gallery.querySelectorAll(".image-library-card")]
       .filter((card) => card.dataset.imageCategory === category);
     const focusTile = ({ id, category }) => cards(category).find((card) => card.dataset.imageId === id)
-      ?.querySelector(".asset-tile, .wallpaper-tile")?.focus({ preventScroll: true });
+      ?.querySelector(".asset-tile, .wallpaper-tile, .avatar-option")?.focus({ preventScroll: true });
 
     const menu = document.createElement("div");
     menu.className = "image-library-menu";
     menu.hidden = true;
+    menu.tabIndex = -1;
     menu.setAttribute("role", "menu");
     menu.setAttribute("aria-label", "素材选项");
     const renameAction = makeButton("", "重命名");
@@ -73,12 +74,13 @@
       const index = categoryCards.indexOf(card);
       earlierAction.disabled = index === 0;
       laterAction.disabled = index === categoryCards.length - 1;
+      renameAction.hidden = !card.hasAttribute("data-rename");
       openCard = card;
       card.querySelector(".image-library-more").setAttribute("aria-expanded", "true");
       menu.hidden = false;
       menu.style.left = `${Math.max(6, Math.min(x, window.innerWidth - menu.offsetWidth - 6))}px`;
       menu.style.top = `${Math.max(6, Math.min(y, window.innerHeight - menu.offsetHeight - 6))}px`;
-      renameAction.focus({ preventScroll: true });
+      (menu.querySelector("button:not([hidden]):not(:disabled)") ?? menu).focus({ preventScroll: true });
     }
 
     renameAction.addEventListener("click", () => {
@@ -143,7 +145,8 @@
       }
       if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
       event.preventDefault();
-      const items = [...menu.querySelectorAll("button:not(:disabled)")];
+      const items = [...menu.querySelectorAll("button:not([hidden]):not(:disabled)")];
+      if (!items.length) return;
       const current = items.indexOf(document.activeElement);
       const offset = event.key === "ArrowDown" ? 1 : -1;
       const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1
@@ -174,7 +177,7 @@
     function dropTarget(event) {
       if (!draggedCard || !gallery.contains(draggedCard)) return;
       const card = event.target.closest(".image-library-card");
-      if (!card || card === draggedCard || card.parentElement !== gallery ||
+      if (!card || card === draggedCard || card.parentElement !== draggedCard.parentElement ||
           card.dataset.imageCategory !== draggedCard.dataset.imageCategory) return;
       const bounds = card.getBoundingClientRect();
       return { card, placement: event.clientX < bounds.left + bounds.width / 2 ? "before" : "after" };
@@ -201,16 +204,17 @@
     });
 
     new MutationObserver(() => {
-      if (openCard && openCard.parentElement !== gallery) closeMenu();
-      if (draggedCard && draggedCard.parentElement !== gallery) clearDrag();
-      else if (dropCard && dropCard.parentElement !== gallery) showDrop();
-    }).observe(gallery, { childList: true });
+      if (openCard && !gallery.contains(openCard)) closeMenu();
+      if (draggedCard && !gallery.contains(draggedCard)) clearDrag();
+      else if (dropCard && !gallery.contains(dropCard)) showDrop();
+    }).observe(gallery, { childList: true, subtree: true });
 
-    function createCard(image, tile, category = "images") {
+    function createCard(image, tile, category = "images", { rename = true } = {}) {
       const card = document.createElement("div");
       card.className = "image-library-card";
       card.dataset.imageId = image.id;
       card.dataset.imageCategory = category;
+      card.toggleAttribute("data-rename", rename);
       const remove = makeButton("image-library-delete", "×", `删除${image.name}`);
       const more = makeButton("image-library-more", "⋯", `${image.name}的选项`);
       more.setAttribute("aria-haspopup", "menu");
