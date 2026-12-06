@@ -31,6 +31,7 @@
   function create() {
     let context;
     let output;
+    let connected = false;
     let loading;
     let volume = 1;
     let sequence;
@@ -67,7 +68,6 @@
           context = new AudioContextType();
           output = context.createGain();
           output.gain.value = volume;
-          output.connect(context.destination);
         }
         const resume = context.state === "running" ? Promise.resolve() : context.resume();
         return withinPreparationTime(Promise.allSettled([resume, load()])).then(() =>
@@ -88,6 +88,10 @@
 
     function stop() {
       cancelSources();
+      if (connected) {
+        output.disconnect();
+        connected = false;
+      }
       sequence = lastTime = lastAudioTime = undefined;
       cursor = 0;
       wasRunning = false;
@@ -100,6 +104,10 @@
     }
 
     function schedule(buffer, at) {
+      if (!connected) {
+        output.connect(context.destination);
+        connected = true;
+      }
       const source = context.createBufferSource();
       source.buffer = buffer;
       source.connect(output);

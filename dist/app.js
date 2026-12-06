@@ -2608,6 +2608,7 @@
     phoneScreen.scrollIntoView({ block: "center", inline: "nearest" });
     try {
       const { hasAudio } = await videoExporter.start({
+        preferWebM: timeline.typingCues.length > 0 && draft.audioLevels.sfx > 0,
         async beforeRecord() {
           applyScript(false, true, 0);
           await soundsReady;

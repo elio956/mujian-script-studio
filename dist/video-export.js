@@ -86,13 +86,12 @@
     return new MediaStream([...stream.getVideoTracks(), ...job.source.getAudioTracks()]);
   }
 
-  function startRecorder(stream) {
+  function startRecorder(stream, preferWebM) {
     const hasAudio = stream.getAudioTracks().length > 0;
     const suffix = hasAudio ? ",mp4a.40.2" : "";
-    const types = [
-      `video/mp4;codecs=avc1${suffix}`, "video/mp4",
-      "video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm",
-    ];
+    const mp4 = [`video/mp4;codecs=avc1${suffix}`, "video/mp4"];
+    const webm = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"];
+    const types = preferWebM && hasAudio ? [...webm, ...mp4] : [...mp4, ...webm];
     for (const mimeType of types) {
       if (!MediaRecorder.isTypeSupported(mimeType)) continue;
       try {
@@ -145,7 +144,7 @@
       if (job.started) onInterruption?.(error);
     }
 
-    async function start({ beforeRecord } = {}) {
+    async function start({ beforeRecord, preferWebM = false } = {}) {
       if (!available) throw new Error("请用桌面版 Chrome 或 Edge 打开幕间后导出视频。");
       if (active) throw new Error("已有导出正在进行。");
       cropBounds(screen);
@@ -193,7 +192,7 @@
         if (active !== job) throw new Error("已取消导出。");
 
         job.hasAudio = output.getAudioTracks().length > 0;
-        const recorder = startRecorder(output);
+        const recorder = startRecorder(output, preferWebM);
         job.recorder = recorder;
         recorder.addEventListener("dataavailable", event => {
           if (event.data.size && !job.released) job.chunks.push(event.data);
