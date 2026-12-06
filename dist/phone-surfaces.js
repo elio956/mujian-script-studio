@@ -64,6 +64,18 @@
     return start;
   }
 
+  function replyWindowAt(windows, time) {
+    let first = 0;
+    let last = windows?.length ?? 0;
+    while (first < last) {
+      const mid = (first + last) >>> 1;
+      if (windows[mid].start <= time) first = mid + 1;
+      else last = mid;
+    }
+    const current = windows?.[first - 1];
+    return current && time < current.end ? current : undefined;
+  }
+
   function swipe(target, direction, action) {
     let origin;
     target.addEventListener("pointerdown", event => {
@@ -87,7 +99,8 @@
   function create(screen, { avatar, drawRow, clock, wallpaper }) {
     const status = screen.querySelector("#phone-status");
     const back = screen.querySelector(".chat-return");
-    const base = [...screen.children].filter(node => node !== status && !node.matches(".phone-media-viewer"));
+    const viewer = screen.querySelector(".phone-media-viewer");
+    const base = [...screen.children].filter(node => node !== status && node !== viewer);
     const banner = button("phone-message-banner", "打开来信");
     const bannerAvatar = element("span", "phone-message-banner-avatar");
     const bannerDetails = element("span", "phone-message-banner-details");
@@ -129,6 +142,7 @@
     let time = 0;
     let view = GROUP;
     let quick;
+    let reply;
     let showCenter = false;
     let centerTrigger;
     let quickTrigger;
@@ -136,6 +150,7 @@
     let showing;
     let eventCount = -1;
     let previousClock;
+    let renderedQuick;
     let renderedId;
     let renderedCount = 0;
     const read = new Map();
@@ -181,10 +196,12 @@
     }
 
     function closeQuick() {
-      if (!quick) return;
+      if (!renderedQuick) return;
+      const manual = Boolean(quick);
+      if (reply && renderedQuick.id === reply.id) reply.dismissed = true;
       quick = undefined;
       refresh();
-      triggerFocus(quickTrigger, view === GROUP ? back : inbox.element.querySelector('input'));
+      if (manual) triggerFocus(quickTrigger, view === GROUP ? back : inbox.element.querySelector('input'));
       quickTrigger = undefined;
     }
 
@@ -231,11 +248,11 @@
       banner.setAttribute("aria-label", `打开${record.sender}的消息，${record.preview}`);
     }
 
-    function drawQuick() {
-      const room = model.phoneHistory.rooms.get(quick.id);
+    function drawQuick(panel) {
+      const room = model.phoneHistory.rooms.get(panel.id);
       const count = bounds(room, "records");
       const pinned = log.scrollHeight - log.scrollTop - log.clientHeight < 30;
-      if (renderedId !== quick.id || renderedCount > count) {
+      if (renderedId !== panel.id || renderedCount > count) {
         renderedCount = 0;
         rows.replaceChildren();
       }
@@ -244,15 +261,15 @@
       for (let i = renderedCount; i < count; i++) fragment.append(drawRow(room.records[i].event, model.assets));
       rows.append(fragment);
       if (!count && !rows.hasChildNodes()) rows.append(element("p", "phone-quick-chat-empty", "还没有消息"));
-      if (renderedId !== quick.id || pinned || renderedCount === 0) log.scrollTop = log.scrollHeight;
-      renderedId = quick.id;
+      if (renderedId !== panel.id || pinned || renderedCount === 0) log.scrollTop = log.scrollHeight;
+      renderedId = panel.id;
       renderedCount = count;
-      overlay.dataset.expanded = String(quick.expanded);
+      overlay.dataset.expanded = String(panel.expanded);
       title.textContent = room.sender || model.group;
       caption.textContent = room.sender ? "私信" : "群聊";
-      expand.textContent = quick.expanded ? "↙" : "↗";
-      expand.setAttribute("aria-label", quick.expanded ? "缩小会话" : "展开会话");
-      expand.setAttribute("aria-pressed", String(quick.expanded));
+      expand.textContent = panel.expanded ? "↙" : "↗";
+      expand.setAttribute("aria-label", panel.expanded ? "缩小会话" : "展开会话");
+      expand.setAttribute("aria-pressed", String(panel.expanded));
     }
 
     function drawInbox() {
@@ -290,26 +307,37 @@
       const count = arrived(notifications, time);
       const currentClock = clock();
       const latest = privateNotifications[arrived(privateNotifications, time) - 1];
-      const canShow = latest && time < latest.event.at + BANNER_DURATION && time < model.duration;
-      const panelOpen = showCenter || quick;
-      const viewerVisible = screen.querySelector(".phone-media-viewer:not([hidden])");
-      const bannerRecord = view === GROUP && !panelOpen && !viewerVisible && canShow && latest !== dismissed ? latest : undefined;
+      const viewerVisible = viewer && !viewer.hidden;
+      const groupVisible = view === GROUP && !showCenter && !viewerVisible;
+      const automatic = groupVisible && !reply?.dismissed ? reply : undefined;
+      const canShow = latest && time < latest.event.at + BANNER_DURATION && time < model.duration &&
+        (!automatic || latest.id !== automatic.id && latest.event.at >= automatic.window.start);
+      const bannerRecord = groupVisible && !quick && canShow && latest !== dismissed ? latest : undefined;
+      const panel = quick ?? (bannerRecord ? undefined : automatic);
+      const panelOpen = showCenter || Boolean(panel);
       if (force && bannerRecord) showing = undefined;
       drawBanner(bannerRecord);
 
-      if (!(force || currentClock !== previousClock)) return;
+      if (!(force || currentClock !== previousClock || panel !== renderedQuick)) return;
       previousClock = currentClock;
+      renderedQuick = panel;
       center.element.hidden = !showCenter;
       inbox.element.hidden = view === GROUP;
-      overlay.hidden = !quick;
+      overlay.hidden = !panel;
       status.setAttribute("aria-expanded", String(showCenter));
-      if (!viewerVisible || viewerVisible.dataset.mediaViewerMode !== "manual") {
-        base.forEach(node => { node.inert = view !== GROUP || Boolean(panelOpen); });
-        inbox.element.inert = Boolean(panelOpen);
+      if (!viewerVisible || viewer.dataset.mediaViewerMode !== "manual") {
+        base.forEach(node => { node.inert = view !== GROUP || panelOpen; });
+        inbox.element.inert = panelOpen;
         overlay.inert = showCenter;
         status.inert = showCenter;
       }
-      if (quick) drawQuick();
+      if (panel) {
+        if (panel === automatic) {
+          markRead(panel.id);
+          if (latest?.id === panel.id) dismissed = latest;
+        }
+        drawQuick(panel);
+      }
       if (showCenter) drawCenter(count);
       if (view === "inbox") drawInbox();
     }
@@ -327,8 +355,9 @@
     shade.addEventListener("click", closeQuick);
     close.addEventListener("click", closeQuick);
     expand.addEventListener("click", () => {
-      quick.expanded = !quick.expanded;
-      draw(true);
+      if (!renderedQuick) return;
+      renderedQuick.expanded = !renderedQuick.expanded;
+      refresh();
     });
     overlay.addEventListener("keydown", event => {
       if (event.key !== "Escape") return;
@@ -336,11 +365,13 @@
       event.stopPropagation();
       closeQuick();
     });
+    if (viewer) new MutationObserver(refresh).observe(viewer, { attributes: true, attributeFilter: ["hidden"] });
 
     return {
-      update(timeline, position, visibleEvents) {
+      update(timeline, position, visibleEvents, seek = false) {
         const nextModel = timeline !== model;
         const rewound = position + 0.001 < time;
+        const revisited = rewound || (seek && position !== time);
         const eventsChanged = eventCount !== visibleEvents;
         eventCount = visibleEvents;
         time = position;
@@ -349,12 +380,18 @@
           view = GROUP;
           showCenter = false;
           quick = undefined;
+          reply = undefined;
           renderedId = undefined;
           dismissed = undefined;
           read.clear();
         }
         if (rewound) dismissed = undefined;
         if (position === 0 && rewound) read.clear();
+        const activeWindow = replyWindowAt(model.replyWindows, time);
+        if (activeWindow !== reply?.window || revisited) {
+          const id = activeWindow && `private:${activeWindow.contact}`;
+          reply = id && model.phoneHistory.rooms.has(id) ? { id, window: activeWindow, expanded: false } : undefined;
+        }
         const discardQuick = quick && (quick.record?.event.at > time ||
           quick.id !== GROUP && !bounds(model.phoneHistory.rooms.get(quick.id), "records"));
         if (discardQuick) quick = undefined;

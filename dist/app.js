@@ -741,16 +741,23 @@
     const activeLoops = new Map();
     const compositions = [];
     const typingCues = [];
+    const replyWindows = [];
     let previousMessage;
+    let replyWindow;
     for (const event of steps) {
       event.at = next;
       if (event.type === "pause") {
         previousMessage = undefined;
         next += event.duration;
+        if (replyWindow) replyWindow.end = next;
         continue;
       }
 
       const { type, text, speaker, media } = event;
+      const contact = type === "privateMessage" ? event.recipient ?? speaker : undefined;
+      if (replyWindow && contact !== replyWindow.contact && type !== "sfx" && !MEDIA_GROUPS[type]?.loop) {
+        replyWindow = undefined;
+      }
       if (type === "viewMedia") {
         previousMessage = undefined;
         event.openAt = next + MEDIA_PRESS_TIME;
@@ -822,6 +829,11 @@
       event.duration = event.clipHold ?? defaultHold;
       event.trim = { seconds: event.duration, ...holdRange(type, media) };
       next += event.duration;
+      if (event.recipient && !replyWindow) {
+        replyWindow = { contact: event.recipient, start: event.at, end: next };
+        replyWindows.push(replyWindow);
+      }
+      if (replyWindow && contact === replyWindow.contact) replyWindow.end = next;
     }
     for (const event of loops) {
       if (event.clipHold !== undefined) {
@@ -835,7 +847,7 @@
       const max = event.stopAt === undefined ? Math.min(MAX_LOOP_HOLD, Math.max(60, duration)) : available;
       if (max >= MIN_CLIP_HOLD) event.trim = { seconds: event.clipDuration, min: MIN_CLIP_HOLD, max };
     }
-    return { duration, compositions, typingCues };
+    return { duration, compositions, typingCues, replyWindows };
   }
 
   function attachmentKey(speaker, type, id) {
@@ -1079,7 +1091,7 @@
     if (lines.length > MAX_LINES) errors.push(`预览会显示前 ${MAX_LINES} 行。`);
     const placed = compilePlacements(assets);
     const schedule = events.length || placed.events.length
-      ? scheduleScript(steps, clickedVideos, placed.end) : { duration: 0, compositions: [], typingCues: [] };
+      ? scheduleScript(steps, clickedVideos, placed.end) : { duration: 0, compositions: [], typingCues: [], replyWindows: [] };
     if (openingTimeLine !== undefined) {
       const openingTime = { type: "time", text: sceneTime, at: 0, line: openingTimeLine };
       events.unshift(openingTime);
@@ -1422,7 +1434,7 @@
   function draw(follow = true, mediaSeek = false) {
     drawChat(follow);
     syncMediaViewer(mediaSeek, follow);
-    phoneSurfaces.update(timeline, time, renderedCount);
+    phoneSurfaces.update(timeline, time, renderedCount, mediaSeek);
     if (!running) drawMusicIndicator();
   }
 
