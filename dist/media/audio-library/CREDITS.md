@@ -54,3 +54,25 @@ Oculus 声音可用的署名文字：
 ### 公交气刹
 
 「公交气刹（模拟）」是为幕间制作的合成备选，采用滤波噪声、低频怠速和短促阀门声。此前推荐的 okpato123 实录 WAV 需账号登录后下载。 [实录原页](https://freesound.org/people/okpato123/sounds/801435/)
+
+## 手机与聊天提示音
+
+Wyzowl 的 WAV、akx 的 WAV 和 dewdrop 中的水滴 WAV 已转为 MP3。deadrobotmusic 的两条声音沿用 t3code 仓库中的 MP3。以下音频均按 CC0 1.0 收录。 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
+
+| 素材 | 作者 | 原始音频与授权 |
+| --- | --- | --- |
+| 手机轻触玻璃 | Wyzowl | [click-tap-soft.wav](https://github.com/wyzowl/sfx-kit/blob/main/sounds/interface/click-tap-soft.wav) · [原始来源](https://github.com/wyzowl/sfx-kit#licence) · [授权说明](https://github.com/wyzowl/sfx-kit#licence) |
+| 手机锁屏拟音 | Wyzowl | [click-toggle-off-soft.wav](https://github.com/wyzowl/sfx-kit/blob/main/sounds/interface/click-toggle-off-soft.wav) · [原始来源](https://github.com/wyzowl/sfx-kit#licence) · [授权说明](https://github.com/wyzowl/sfx-kit#licence) |
+| 手机亮屏拟音 | Wyzowl | [click-toggle-on-soft.wav](https://github.com/wyzowl/sfx-kit/blob/main/sounds/interface/click-toggle-on-soft.wav) · [原始来源](https://github.com/wyzowl/sfx-kit#licence) · [授权说明](https://github.com/wyzowl/sfx-kit#licence) |
+| 手机按键轻响 | Wyzowl | [keyboard-letter-soft.wav](https://github.com/wyzowl/sfx-kit/blob/main/sounds/keyboard/keyboard-letter-soft.wav) · [原始来源](https://github.com/wyzowl/sfx-kit#licence) · [授权说明](https://github.com/wyzowl/sfx-kit#licence) |
+| 手机来电铃声（现代） | Wyzowl | [phone-ring-modern.wav](https://github.com/wyzowl/sfx-kit/blob/main/sounds/phone/phone-ring-modern.wav) · [原始来源](https://github.com/wyzowl/sfx-kit#licence) · [授权说明](https://github.com/wyzowl/sfx-kit#licence) |
+| 手机桌面震动 | Wyzowl | [phone-vibrate-table.wav](https://github.com/wyzowl/sfx-kit/blob/main/sounds/phone/phone-vibrate-table.wav) · [原始来源](https://github.com/wyzowl/sfx-kit#licence) · [授权说明](https://github.com/wyzowl/sfx-kit#licence) |
+| 手机手持震动 | Wyzowl | [phone-vibrate-hand.wav](https://github.com/wyzowl/sfx-kit/blob/main/sounds/phone/phone-vibrate-hand.wav) · [原始来源](https://github.com/wyzowl/sfx-kit#licence) · [授权说明](https://github.com/wyzowl/sfx-kit#licence) |
+| 聊天来信（柔和） | Wyzowl | [notification-message-in-soft.wav](https://github.com/wyzowl/sfx-kit/blob/main/sounds/notifications/notification-message-in-soft.wav) · [原始来源](https://github.com/wyzowl/sfx-kit#licence) · [授权说明](https://github.com/wyzowl/sfx-kit#licence) |
+| 聊天来信（明亮） | Wyzowl | [notification-message-in-clear.wav](https://github.com/wyzowl/sfx-kit/blob/main/sounds/notifications/notification-message-in-clear.wav) · [原始来源](https://github.com/wyzowl/sfx-kit#licence) · [授权说明](https://github.com/wyzowl/sfx-kit#licence) |
+| 聊天发送（轻声） | Wyzowl | [notification-message-out-soft.wav](https://github.com/wyzowl/sfx-kit/blob/main/sounds/notifications/notification-message-out-soft.wav) · [原始来源](https://github.com/wyzowl/sfx-kit#licence) · [授权说明](https://github.com/wyzowl/sfx-kit#licence) |
+| 聊天短提示（Taptap） | akx | [Taptap.wav](https://github.com/akx/Notifications/blob/master/WAV/Taptap.wav) · [原始来源](https://github.com/akx/Notifications#license) · [授权说明](https://github.com/akx/Notifications#license) |
+| 聊天短提示（Polite） | akx | [Polite.wav](https://github.com/akx/Notifications/blob/master/WAV/Polite.wav) · [原始来源](https://github.com/akx/Notifications#license) · [授权说明](https://github.com/akx/Notifications#license) |
+| 聊天轻弹提示 | deadrobotmusic | [Notification Sound 3](https://github.com/pingdotgg/t3code/blob/53d5d58190112ff2f26cf63884bc883f7edf0cb2/apps/web/src/assets/notification-input.mp3) · [原始来源](https://freesound.org/people/deadrobotmusic/sounds/750609/) · [授权说明](https://github.com/pingdotgg/t3code/blob/53d5d58190112ff2f26cf63884bc883f7edf0cb2/third-party-licenses.config.json#L46-L77) |
+| 聊天短弹提示 | deadrobotmusic | [Notification Sound 1](https://github.com/pingdotgg/t3code/blob/53d5d58190112ff2f26cf63884bc883f7edf0cb2/apps/web/src/assets/notification-completion.mp3) · [原始来源](https://freesound.org/people/deadrobotmusic/sounds/750607/) · [授权说明](https://github.com/pingdotgg/t3code/blob/53d5d58190112ff2f26cf63884bc883f7edf0cb2/third-party-licenses.config.json#L46-L77) |
+| 聊天提示（水滴） | Adam_N | [Water_drop_9.wav](https://github.com/Lelio88/dewdrop/blob/main/android/app/src/main/res/raw/drop.wav) · [原始来源](https://freesound.org/people/Adam_N/sounds/166325/) · [授权说明](https://github.com/Lelio88/dewdrop/blob/main/CREDITS.md) |
