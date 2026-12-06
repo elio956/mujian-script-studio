@@ -116,6 +116,11 @@
   const groupCountInput = get("chat-group-count-input");
   const groupRoom = groupName.parentElement;
   const phoneTime = get("phone-time");
+  const phoneStatus = get("phone-status");
+  const phoneMusic = get("phone-music");
+  const musicBars = [...phoneMusic.querySelectorAll(".phone-music-bars > i")];
+  const musicSignal = window.MujianMusicSignal.create();
+  const idleMusicLevels = [0.3, 0.5, 0.7, 0.48, 0.31];
   const lineNumbers = get("line-numbers");
   const lineCount = get("line-count");
   const warning = get("script-warning");
@@ -1222,6 +1227,7 @@
     drawChat(follow);
     syncMediaViewer(mediaSeek, follow);
     phoneSurfaces.update(timeline, time, renderedCount);
+    if (!running) drawMusicIndicator();
   }
 
   function drawChat(follow) {
@@ -1300,15 +1306,49 @@
     }
   }
 
+  function isAudioActive(event) {
+    return event?.media && event.at <= time && time - event.at < event.clipDuration;
+  }
+
+  function drawMusicIndicator() {
+    const track = running ? playingAudio.get("bgm") : undefined;
+    const pausedClip = !running && timeline?.audioEvents.findLast((event) => event.type === "bgm" && event.at <= time);
+    const clip = track?.event ?? (isAudioActive(pausedClip) ? pausedClip : undefined);
+    if (!track) musicSignal.reset();
+    if (!clip) {
+      if (!phoneMusic.hidden) {
+        phoneMusic.hidden = true;
+        phoneStatus.removeAttribute("aria-description");
+      }
+      return;
+    }
+
+    if (phoneMusic.hidden) phoneMusic.hidden = false;
+    const description = `背景音乐：${clip.media.name}`;
+    if (phoneStatus.getAttribute("aria-description") !== description) {
+      phoneStatus.setAttribute("aria-description", description);
+    }
+    const signalLevels = track ? musicSignal.sample(track.element) : undefined;
+    const levels = signalLevels ?? idleMusicLevels;
+    for (const [index, bar] of musicBars.entries()) {
+      const level = levels[index].toFixed(2);
+      if (bar.style.getPropertyValue("--music-level") !== level) bar.style.setProperty("--music-level", level);
+    }
+  }
+
+  function prepareMusicSignal() {
+    if (timeline.audioEvents.some((event) => event.type === "bgm" && event.media)) musicSignal.prepare();
+  }
+
   function syncSound(seek = false) {
     const desired = new Map();
     let duck = false;
     for (const event of timeline.audioEvents) {
       if (event.at > time) break;
       if (MEDIA_GROUPS[event.type].loop) {
-        if (event.media && time - event.at < event.clipDuration) desired.set(event.type, event);
+        if (isAudioActive(event)) desired.set(event.type, event);
         else desired.delete(event.type);
-      } else if (time - event.at < event.clipDuration) {
+      } else if (isAudioActive(event)) {
         desired.set(event, event);
         duck ||= draft.audioLevels[event.type] > 0;
       }
@@ -1347,6 +1387,7 @@
   function syncPlayback(seek = false) {
     if (!running) return;
     syncSound(seek);
+    drawMusicIndicator();
   }
 
   function setAudioLevel(category, level) {
@@ -1376,6 +1417,7 @@
       for (const track of playingAudio.values()) removeAudio(track.element);
       playingAudio.clear();
       syncMediaViewer(true, false);
+      drawMusicIndicator();
     }
   }
 
@@ -1400,6 +1442,7 @@
       return;
     }
     if (!timeline.duration) return;
+    prepareMusicSignal();
     closeZoomEditor();
     manualEmoji = undefined;
     if (mediaViewer.isManual) mediaViewer.close();
@@ -2384,6 +2427,7 @@
       return;
     }
     const job = { phase: "requesting", previousTime: time };
+    prepareMusicSignal();
     videoExport = job;
     setPlaying(false);
     closeZoomEditor();

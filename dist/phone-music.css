@@ -1,0 +1,57 @@
+.phone-status:has(> .phone-music:not([hidden])) > :is(.phone-status-left, .phone-indicators) {
+  flex: none;
+}
+
+.phone-status > .phone-music {
+  display: flex;
+  flex: 0 1 clamp(42px, 34cqi, 122px);
+  align-items: center;
+  justify-content: space-between;
+  gap: 3px;
+  min-inline-size: 0;
+  block-size: clamp(15px, 3.85cqh, 30px);
+  margin-inline: clamp(3px, 1.35cqi, 6px);
+  padding-inline: clamp(2px, 1.5cqi, 6px);
+  overflow: hidden;
+  border-radius: 100px;
+  background: linear-gradient(120deg, #253632, #141e1d 65%);
+  box-shadow: inset 0 0 0 1px #d2eddf26;
+  pointer-events: none;
+}
+
+.phone-music-icon {
+  display: grid;
+  flex: none;
+  inline-size: clamp(11px, 5.45cqi, 19px);
+  aspect-ratio: 1;
+  place-items: center;
+  border-radius: 27%;
+  background: linear-gradient(150deg, #b5d9a1, #67936e);
+  color: #182921;
+  font: 700 clamp(8px, 3.7cqi, 13px)/1 "Segoe UI Symbol", sans-serif;
+}
+
+.phone-music-bars {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: clamp(1px, .66cqi, 2px);
+  block-size: clamp(8px, 4.7cqi, 16px);
+  color: #c8ebaa;
+}
+
+.phone-music-bars > i {
+  inline-size: clamp(1.5px, .82cqi, 3px);
+  block-size: 100%;
+  border-radius: 999px;
+  background: currentColor;
+  transform: scaleY(clamp(.16, var(--music-level, .28), 1));
+}
+
+.phone-music-bars > i:is(:first-child, :last-child) { opacity: .68; }
+
+@container (max-width: 200px) {
+  .phone-screen #phone-status:has(> .phone-music:not([hidden])) {
+    padding-inline: clamp(7px, 5.25cqi, 12px);
+  }
+}

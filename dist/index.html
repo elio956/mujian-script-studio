@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="./image-library.css">
   <link rel="stylesheet" href="./image-zoom-editor.css">
   <link rel="stylesheet" href="./phone-chat.css">
+  <link rel="stylesheet" href="./phone-music.css">
   <link rel="stylesheet" href="./phone-chat-controls.css">
   <link rel="stylesheet" href="./vendor/wechat-online/preview.css">
   <link rel="stylesheet" href="./sticker-resize.css">
@@ -30,6 +31,7 @@
   <script defer src="./curated-audio.js"></script>
   <script defer src="./timeline.js"></script>
   <script defer src="./audio-mixer.js"></script>
+  <script defer src="./music-signal.js"></script>
   <script defer src="./sticker-crop.js"></script>
   <script defer src="./avatar-catalog.js"></script>
   <script defer src="./avatar-picker.js"></script>
@@ -127,6 +129,10 @@
                 <span class="phone-status-left" aria-hidden="true">
                   <span id="phone-time">02:11</span>
                   <span class="phone-silent"></span>
+                </span>
+                <span id="phone-music" class="phone-music" hidden aria-hidden="true">
+                  <span class="phone-music-icon">♫</span>
+                  <span class="phone-music-bars"><i></i><i></i><i></i><i></i><i></i></span>
                 </span>
                 <span class="phone-indicators" aria-hidden="true">
                   <!-- Signal and Wi-Fi shapes from CVERInc/liquidframe, e0353c13. See vendor/liquidframe/LICENSE. -->
