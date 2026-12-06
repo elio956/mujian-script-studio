@@ -21,6 +21,8 @@
   }
 
   function preview(event) {
+    const attachment = event.privateAttachment;
+    if (attachment?.label && !event.emojiParts?.some(part => !part.emoji && part.text?.trim())) return attachment.label;
     if (event.type === "image") return event.appearance ? "[表情]" : "[图片]";
     if (event.type === "video") return "[视频]";
     if (event.type === "voice") return "[语音]";
@@ -154,6 +156,7 @@
     let renderedId;
     let renderedCount = 0;
     const read = new Map();
+    const attachmentButtons = new WeakMap();
 
     function bounds(room, field) {
       return arrived(room[field], time);
@@ -258,7 +261,15 @@
       }
       if (!renderedCount && count) rows.replaceChildren();
       const fragment = document.createDocumentFragment();
-      for (let i = renderedCount; i < count; i++) fragment.append(drawRow(room.records[i].event, model.assets));
+      for (let i = renderedCount; i < count; i++) {
+        const event = room.records[i].event;
+        const row = drawRow(event, model.assets);
+        if (event.privateAttachment?.type === "image") {
+          const target = row.querySelector("[data-chat-attachment]");
+          if (target) attachmentButtons.set(event, target);
+        }
+        fragment.append(row);
+      }
       rows.append(fragment);
       if (!count && !rows.hasChildNodes()) rows.append(element("p", "phone-quick-chat-empty", "还没有消息"));
       if (renderedId !== panel.id || pinned || renderedCount === 0) log.scrollTop = log.scrollHeight;
@@ -278,9 +289,11 @@
         const recent = room.records[bounds(room, "records") - 1];
         if (id !== GROUP && !recent) continue;
         const unread = Math.max(0, bounds(room, "incoming") - (read.get(id) ?? 0));
+        const attachmentLabel = recent?.event.privateAttachment?.label;
+        const attachmentOnly = attachmentLabel && attachmentLabel === recent.preview;
         conversations.push({
           id, title: room.sender || model.group,
-          preview: recent ? (room.sender && !recent.event.recipient ? recent.preview : `${recent.sender}：${recent.preview}`) : "",
+          preview: recent ? (attachmentOnly || room.sender && !recent.event.recipient ? recent.preview : `${recent.sender}：${recent.preview}`) : "",
           time: recent?.time || "", unread, at: recent?.event.at ?? -1,
           avatars: (room.sender ? [room.sender] : model.characters.slice(0, 4)).map(avatar),
         });
@@ -302,17 +315,33 @@
       draw(true);
     }
 
+    function attachmentButton(event) {
+      const target = attachmentButtons.get(event);
+      return target?.isConnected && !overlay.hidden ? target : undefined;
+    }
+
+    function setMediaAttachment(event) {
+      if (!viewer) return;
+      const contact = event?.privateAttachment?.type === "image" ? event.recipient ?? event.speaker : undefined;
+      const room = contact && `private:${contact}`;
+      if (room === viewer.dataset.privateMediaRoom) return;
+      if (room) viewer.dataset.privateMediaRoom = room;
+      else delete viewer.dataset.privateMediaRoom;
+    }
+
     function draw(force = false) {
       const { notifications, privateNotifications } = model.phoneHistory;
       const count = arrived(notifications, time);
       const currentClock = clock();
       const latest = privateNotifications[arrived(privateNotifications, time) - 1];
       const viewerVisible = viewer && !viewer.hidden;
-      const groupVisible = view === GROUP && !showCenter && !viewerVisible;
-      const automatic = groupVisible && !reply?.dismissed ? reply : undefined;
+      const groupVisible = view === GROUP && !showCenter;
+      const privateViewerRoom = viewerVisible ? viewer.dataset.privateMediaRoom : undefined;
+      const automatic = groupVisible && !reply?.dismissed && (!viewerVisible || privateViewerRoom === reply?.id)
+        ? reply : undefined;
       const canShow = latest && time < latest.event.at + BANNER_DURATION && time < model.duration &&
         (!automatic || latest.id !== automatic.id && latest.event.at >= automatic.window.start);
-      const bannerRecord = groupVisible && !quick && canShow && latest !== dismissed ? latest : undefined;
+      const bannerRecord = groupVisible && !viewerVisible && !quick && canShow && latest !== dismissed ? latest : undefined;
       const panel = quick ?? (bannerRecord ? undefined : automatic);
       const panelOpen = showCenter || Boolean(panel);
       if (force && bannerRecord) showing = undefined;
@@ -328,7 +357,7 @@
       if (!viewerVisible || viewer.dataset.mediaViewerMode !== "manual") {
         base.forEach(node => { node.inert = view !== GROUP || panelOpen; });
         inbox.element.inert = panelOpen;
-        overlay.inert = showCenter;
+        overlay.inert = showCenter || Boolean(privateViewerRoom);
         status.inert = showCenter;
       }
       if (panel) {
@@ -365,7 +394,9 @@
       event.stopPropagation();
       closeQuick();
     });
-    if (viewer) new MutationObserver(refresh).observe(viewer, { attributes: true, attributeFilter: ["hidden"] });
+    if (viewer) new MutationObserver(refresh).observe(viewer, {
+      attributes: true, attributeFilter: ["hidden", "data-private-media-room"],
+    });
 
     return {
       update(timeline, position, visibleEvents, seek = false) {
@@ -398,6 +429,8 @@
         if (quick) markRead(quick.id);
         draw(nextModel || eventsChanged || rewound || Boolean(discardQuick));
       },
+      attachmentButton,
+      setMediaAttachment,
       refresh,
     };
   }

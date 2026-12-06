@@ -174,6 +174,7 @@
     onClose({ key, mode }) {
       if (mode === "scripted") dismissedView = key;
       manualPictureView = undefined;
+      phoneSurfaces.setMediaAttachment(undefined);
       closeZoomEditor();
       updateZoomAvailability();
     },
@@ -744,6 +745,15 @@
     const replyWindows = [];
     let previousMessage;
     let replyWindow;
+
+    function showPrivateRoom(contact, start, end) {
+      if (!replyWindow) {
+        replyWindow = { contact, start, end };
+        replyWindows.push(replyWindow);
+      }
+      replyWindow.end = end;
+    }
+
     for (const event of steps) {
       event.at = next;
       if (event.type === "pause") {
@@ -754,7 +764,7 @@
       }
 
       const { type, text, speaker, media } = event;
-      const contact = type === "privateMessage" ? event.recipient ?? speaker : undefined;
+      const contact = event.privateContact ?? (type === "privateMessage" ? event.recipient ?? speaker : undefined);
       if (replyWindow && contact !== replyWindow.contact && type !== "sfx" && !MEDIA_GROUPS[type]?.loop) {
         replyWindow = undefined;
       }
@@ -769,6 +779,7 @@
         event.duration = MEDIA_PRESS_TIME + hold;
         event.trim = { seconds: hold, min: 0, max };
         next += event.duration;
+        if (event.privateContact) showPrivateRoom(contact, event.at, next);
         continue;
       }
 
@@ -821,7 +832,8 @@
         }
         continue;
       }
-      const readLength = event.emojiParts?.reduce((sum, part) => sum + (part.emoji ? 1 : [...part.text].length), 0) ?? [...text].length;
+      const readLength = event.emojiParts?.reduce((sum, part) => sum + (part.emoji ? 1 : [...part.text].length), 0)
+        ?? [...(event.privateAttachment?.label ?? text)].length;
       const defaultHold = type === "message" || type === "privateMessage" ? Math.min(5.8, 1.2 + readLength * 0.083)
         : type === "system" ? Math.min(4.6, 1.1 + [...text].length * 0.07)
         : type === "time" ? 0
@@ -829,11 +841,7 @@
       event.duration = event.clipHold ?? defaultHold;
       event.trim = { seconds: event.duration, ...holdRange(type, media) };
       next += event.duration;
-      if (event.recipient && !replyWindow) {
-        replyWindow = { contact: event.recipient, start: event.at, end: next };
-        replyWindows.push(replyWindow);
-      }
-      if (replyWindow && contact === replyWindow.contact) replyWindow.end = next;
+      if (event.recipient || replyWindow && contact === replyWindow.contact) showPrivateRoom(contact, event.at, next);
     }
     for (const event of loops) {
       if (event.clipHold !== undefined) {
@@ -850,8 +858,12 @@
     return { duration, compositions, typingCues, replyWindows };
   }
 
-  function attachmentKey(speaker, type, id) {
-    return JSON.stringify([characterName(speaker), type, id]);
+  function attachmentKey(speaker, type, id, contact) {
+    return JSON.stringify([characterName(speaker), type, id, contact]);
+  }
+
+  function attachmentKind(event) {
+    return event.privateAttachment?.type ?? event.type;
   }
 
   function placementAsset(category, id, assets) {
@@ -953,6 +965,62 @@
       return event;
     }
 
+    function addMediaView(actionText, contact) {
+      const action = actionText.match(MEDIA_CLICK);
+      const attachment = action?.[2].match(SCRIPT_COMMAND);
+      const kind = (attachment?.[1] || attachment?.[2])?.trim();
+      const type = kind === "图片" ? "image" : kind === "视频" && !contact ? "video" : undefined;
+      const id = attachment?.[3].trim();
+      const sender = action?.[1].trim();
+      if (!sender || !type || !id) {
+        errors.push(contact
+          ? `第 ${lineNumber} 行的私信查看动作请写成 [私信回复] 收件人：<action:click> 发送人：[图片] 素材ID。`
+          : `第 ${lineNumber} 行的查看动作请写成 <action:click>发送人：[图片] 素材ID，也可使用 [视频]。`);
+        return;
+      }
+      const target = attachments.get(attachmentKey(sender, type, id, contact));
+      if (!target) {
+        const where = contact ? `在与「${contact}」的私信里` : "";
+        errors.push(`第 ${lineNumber} 行${where}找不到 ${sender} 之前发送的${kind}「${id}」。`);
+        return;
+      }
+      const media = target.media ?? assets.get(id);
+      const view = add("viewMedia", media.name, target.speaker);
+      view.target = target;
+      if (contact) view.privateContact = contact;
+      const savedZoom = draft.pictureZooms.get(lineNumber);
+      if (type === "image" && savedZoom?.id === id && savedZoom.speaker === target.speaker) view.zoom = savedZoom;
+      views.push(view);
+      if (type === "video") clickedVideos.add(target);
+      return view;
+    }
+
+    function addPrivateMessage(contact, text, reply) {
+      const markup = text.match(SCRIPT_COMMAND);
+      const kind = (markup?.[1] || markup?.[2])?.trim();
+      const id = markup?.[3].trim();
+      const category = kind === "图片" ? "images" : kind === "表情包" ? "stickers" : undefined;
+      if (!reply && category && (!id || IMAGE_ID.test(id))) {
+        const type = category === "images" ? "image" : "sticker";
+        const label = type === "image" ? "图片" : "表情";
+        const media = id && placementAsset(category, id, assets)?.media;
+        const event = add("privateMessage", media ? id : `[${kind}]`, contact, media || null);
+        event.privateAttachment = { type, label, ...(media ? { id } : {}) };
+        event.caption = label;
+        if (media && type === "image") attachments.set(attachmentKey(contact, type, id, contact), event);
+        if (id && !media) errors.push(`第 ${lineNumber} 行的私信${kind}「${id}」已不可用。`);
+        return;
+      }
+      const expression = kind === "表情" && id ? emojiComposer.expression(id, emojiLookup) : undefined;
+      const body = emojiComposer.expressionSequence(text, emojiLookup) ?? (expression ? emojiComposer.symbol(expression) : text);
+      const event = add("privateMessage", body, reply ? "我" : contact);
+      if (reply) event.recipient = contact;
+      if ((kind === "表情" && !id) || event.emojiParts?.every((part) => part.emoji || !part.text.trim())) {
+        event.privateAttachment = { type: "emoji", label: "表情" };
+        event.caption = "表情";
+      }
+    }
+
     for (const [index, raw] of lines.slice(0, MAX_LINES).entries()) {
       const original = raw.trim();
       if (!original) continue;
@@ -976,28 +1044,7 @@
       const command = holdSuffix ? line.match(SCRIPT_COMMAND) : originalCommand;
       if (verb !== "停顿") pendingView = undefined;
       if (isAction) {
-        const action = line.match(MEDIA_CLICK);
-        const attachment = action?.[2].match(SCRIPT_COMMAND);
-        const kind = attachment && (attachment[1] || attachment[2]).trim();
-        const type = kind === "图片" ? "image" : kind === "视频" ? "video" : undefined;
-        const id = attachment?.[3].trim();
-        const sender = action?.[1].trim();
-        if (!sender || !type || !id) {
-          errors.push(`第 ${index + 1} 行的查看动作请写成 <action:click>发送人：[图片] 素材ID，也可使用 [视频]。`);
-          continue;
-        }
-        const target = attachments.get(attachmentKey(sender, type, id));
-        if (!target) {
-          errors.push(`第 ${index + 1} 行找不到 ${sender} 之前发送的${kind}「${id}」。`);
-          continue;
-        }
-        const media = target.media ?? assets.get(id);
-        pendingView = add("viewMedia", media.name, target.speaker);
-        pendingView.target = target;
-        const savedZoom = draft.pictureZooms.get(lineNumber);
-        if (type === "image" && savedZoom?.id === id && savedZoom.speaker === target.speaker) pendingView.zoom = savedZoom;
-        views.push(pendingView);
-        if (type === "video") clickedVideos.add(target);
+        pendingView = addMediaView(line);
         continue;
       }
       if (command) {
@@ -1042,8 +1089,9 @@
           if (!contact || isOwn(contact) || !text) {
             errors.push(`第 ${lineNumber} 行的${verb}请写成 [${verb}] ${reply ? "收件人：回复内容" : "角色名：消息内容"}。`);
           } else {
-            const event = add("privateMessage", emojiComposer.expressionSequence(text, emojiLookup) ?? text, reply ? "我" : contact);
-            if (reply) event.recipient = contact;
+            const actionText = text.startsWith("\\<action:") ? text.slice(1) : text;
+            if (reply && ACTION_LINE.test(actionText)) pendingView = addMediaView(actionText, contact);
+            else addPrivateMessage(contact, text, reply);
           }
         } else if (verb === "系统" || verb === "通知") {
           if (value) add("system", value);
@@ -1167,10 +1215,12 @@
     const speaker = event.speaker;
     const own = isOwn(speaker);
     const info = { displayName, speaker, own };
-    if (event.type === "image" && event.appearance !== "expression") {
-      const asset = assets.get(event.text);
-      const imageClass = event.appearance === "sticker" ? "chat-pack-image" : "chat-image";
-      Object.assign(info, { kind: "image", name: asset.name, src: asset.src || asset.data, imageClass, clickable: !event.appearance });
+    const privateMedia = event.privateAttachment?.id ? event.media : undefined;
+    if ((event.type === "image" && event.appearance !== "expression") || privateMedia) {
+      const asset = privateMedia ?? assets.get(event.text);
+      const sticker = event.appearance === "sticker" || event.privateAttachment?.type === "sticker";
+      const imageClass = sticker ? "chat-pack-image" : "chat-image";
+      Object.assign(info, { kind: "image", name: asset.name, src: asset.src || asset.data, imageClass, clickable: !sticker });
     } else if (event.type === "voice") {
       Object.assign(info, { kind: "voice", name: event.media.name, duration: Math.ceil(event.clipDuration ?? event.media.duration) });
     } else if (event.type === "video") {
@@ -1206,7 +1256,7 @@
 
   function attachmentPreview(event, key = event) {
     const asset = event.media ?? timeline.assets.get(event.text);
-    return { key, kind: event.type, src: asset.src || asset.data, label: asset.name, volume: MEDIA_GROUPS.video.gain };
+    return { key, kind: attachmentKind(event), src: asset.src || asset.data, label: asset.name, volume: MEDIA_GROUPS.video.gain };
   }
 
   function setPressedAttachment(button) {
@@ -1230,7 +1280,7 @@
 
   function currentPictureView() {
     if (mediaViewer.isManual) return manualPictureView;
-    if (activeView?.target.type === "image" && activeView !== dismissedView && time >= activeView.openAt) return activeView;
+    if (activeView && attachmentKind(activeView.target) === "image" && activeView !== dismissedView && time >= activeView.openAt) return activeView;
   }
 
   function updateZoomAvailability() {
@@ -1292,15 +1342,16 @@
   function syncMediaViewer(seek = false, follow = true) {
     if (!timeline || mediaViewer.isManual) return;
     const view = timeline.views.find(event => time >= event.at && time < event.at + event.duration);
-    const button = view && attachmentButtons.get(view.target);
+    const button = view && (view.privateContact ? phoneSurfaces.attachmentButton(view.target) : attachmentButtons.get(view.target));
     if (view !== activeView) {
       if (button) {
-        const area = messages.getBoundingClientRect();
+        const log = button.closest(".chat-messages") ?? messages;
+        const area = log.getBoundingClientRect();
         const bounds = button.getBoundingClientRect();
         if (bounds.top < area.top || bounds.bottom > area.bottom) {
-          messages.scrollTop += bounds.top - area.top - (messages.clientHeight - bounds.height) / 2;
+          log.scrollTop += bounds.top - area.top - (log.clientHeight - bounds.height) / 2;
         }
-      } else if (activeView && follow) {
+      } else if (activeView && !activeView.privateContact && follow) {
         messages.scrollTop = messages.scrollHeight;
       }
       activeView = view;
@@ -1311,10 +1362,12 @@
     setPressedAttachment(pressing ? button : undefined);
     if (!view || pressing || view === dismissedView) {
       mediaViewer.render(null);
+      phoneSurfaces.setMediaAttachment(undefined);
       updateZoomAvailability();
       return;
     }
     updateZoomAvailability();
+    phoneSurfaces.setMediaAttachment(view.target);
     mediaViewer.render({
       ...attachmentPreview(view.target, view), elapsed: time - view.openAt, playing: running, seek,
       zoom: zoomPlayback(view, view.zoom),
@@ -1433,8 +1486,8 @@
 
   function draw(follow = true, mediaSeek = false) {
     drawChat(follow);
-    syncMediaViewer(mediaSeek, follow);
     phoneSurfaces.update(timeline, time, renderedCount, mediaSeek);
+    syncMediaViewer(mediaSeek, follow);
     if (!running) drawMusicIndicator();
   }
 
@@ -2875,8 +2928,9 @@
     if (attachment) {
       setPlaying(false);
       stopAudition();
+      phoneSurfaces.setMediaAttachment(attachment);
       mediaViewer.open(attachmentPreview(attachment));
-      manualPictureView = timeline.views.find((view) => view.target === attachment && view.target.type === "image");
+      manualPictureView = timeline.views.find((view) => view.target === attachment && attachmentKind(attachment) === "image");
       updateZoomAvailability();
       return;
     }
