@@ -38,10 +38,11 @@
 
   function translationForFocus(origin, length, viewportLength, focus, scale) {
     const scaledLength = length * scale;
-    const centered = (viewportLength - scaledLength) / 2;
-    const position = scaledLength <= viewportLength
-      ? centered
-      : clamp(viewportLength / 2 - focus * scaledLength, viewportLength - scaledLength, 0);
+    const gap = viewportLength - scaledLength;
+    // Progressively shift toward the focus even if this axis still fits inside the screen.
+    const position = gap >= 0
+      ? clamp(gap / 2 + (0.5 - focus) * (scaledLength - length), 0, gap)
+      : clamp(viewportLength / 2 - focus * scaledLength, gap, 0);
     return position - origin * scale;
   }
 
@@ -54,6 +55,10 @@
 
     const stage = document.createElement("div");
     stage.className = "phone-media-viewer-stage";
+    const focusMarker = document.createElement("span");
+    focusMarker.className = "phone-media-viewer-focus";
+    focusMarker.setAttribute("aria-hidden", "true");
+    focusMarker.hidden = true;
     const status = document.createElement("p");
     status.className = "phone-media-viewer-status";
     status.setAttribute("role", "status");
@@ -68,9 +73,25 @@
 
     let active = null;
     let zoomSelection = null;
+    let zoomFocus = null;
 
     function updateSelectionCursor() {
       viewer.toggleAttribute("data-zoom-selecting", Boolean(zoomSelection && active?.kind === "image" && !active.failed));
+    }
+
+    function syncZoomFocus() {
+      const fit = zoomFocus && zoomSelection && active?.kind === "image" && !active.failed
+        ? fitImage(active.media, stage.clientWidth, stage.clientHeight)
+        : null;
+      focusMarker.hidden = !fit;
+      if (!fit) return;
+      focusMarker.style.left = `${fit.x + zoomFocus.x * fit.width}px`;
+      focusMarker.style.top = `${fit.y + zoomFocus.y * fit.height}px`;
+    }
+
+    function setZoomFocus(point) {
+      zoomFocus = point;
+      syncZoomFocus();
     }
 
     function syncImage(session) {
@@ -94,11 +115,13 @@
 
     function setZoomSelection(handler) {
       zoomSelection = typeof handler === "function" ? handler : null;
+      if (!zoomSelection) zoomFocus = null;
       updateSelectionCursor();
       if (active?.kind === "image") {
         if (zoomSelection) active.previousTap = undefined;
         syncImage(active);
       }
+      syncZoomFocus();
     }
 
     function pointInFittedImage(event, image) {
@@ -141,6 +164,7 @@
 
     new ResizeObserver(() => {
       if (active?.kind === "image") syncImage(active);
+      syncZoomFocus();
     }).observe(stage);
 
     function close() {
@@ -150,6 +174,7 @@
       active = null;
       viewer.hidden = true;
       updateSelectionCursor();
+      focusMarker.hidden = true;
       viewer.removeAttribute("data-manual-zoomed");
       delete viewer.dataset.mediaViewerMode;
       delete viewer.dataset.mediaViewerKind;
@@ -245,7 +270,10 @@
       } else {
         media.alt = name;
         media.addEventListener("load", () => {
-          if (active === session) syncImage(session);
+          if (active === session) {
+            syncImage(session);
+            syncZoomFocus();
+          }
         });
       }
 
@@ -253,12 +281,13 @@
         if (active !== session) return;
         session.failed = true;
         updateSelectionCursor();
+        syncZoomFocus();
         media.hidden = true;
         status.textContent = kind === "video" ? "无法播放视频" : "无法打开图片";
         status.hidden = false;
       });
       status.hidden = true;
-      stage.replaceChildren(media);
+      stage.replaceChildren(media, focusMarker);
       viewer.setAttribute("aria-label", name);
       viewer.dataset.mediaViewerMode = mode;
       viewer.dataset.mediaViewerKind = kind;
@@ -308,6 +337,7 @@
       close,
       render,
       setZoomSelection,
+      setZoomFocus,
       get isManual() { return active?.mode === "manual"; },
     };
   }

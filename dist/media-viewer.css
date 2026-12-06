@@ -25,6 +25,22 @@
 
 .phone-screen .phone-media-viewer[data-zoom-selecting] .phone-media-viewer-stage { cursor: crosshair; }
 
+.phone-screen .phone-media-viewer-focus {
+  position: absolute;
+  z-index: 1;
+  width: 21px;
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  border: 2px solid #d9f784;
+  border-radius: 50%;
+  background:
+    linear-gradient(#d9f784, #d9f784) center / 11px 1px no-repeat,
+    linear-gradient(#d9f784, #d9f784) center / 1px 11px no-repeat,
+    #12181259;
+  box-shadow: 0 0 0 1px #182119, 0 1px 5px #0009;
+  pointer-events: none;
+}
+
 .phone-screen .phone-media-viewer[data-media-viewer-mode='manual'][data-media-viewer-kind='image']:not([data-zoom-selecting]) .phone-media-viewer-stage {
   cursor: var(--manual-zoom-cursor, zoom-in);
   touch-action: manipulation;

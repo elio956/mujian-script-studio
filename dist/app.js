@@ -164,6 +164,7 @@
   const zoomEditor = window.MujianImageZoomEditor.create(get("preview-title").closest(".preview-panel"), {
     onEdit: editPictureZoom, onSave: savePictureZoom, onCancel: cancelPictureZoom,
     onRemove: () => savePictureZoom(null),
+    onPointChange: mediaViewer.setZoomFocus,
   });
   const videoExporter = window.MujianVideoExport.create(phoneScreen, {
     onInterruption(error) {
@@ -964,12 +965,12 @@
     draw(true, true);
     const hold = view.at + view.duration - view.openAt;
     const settings = view.zoom ?? {
-      x: 0.5, y: 0.5, scale: 2, offset: Math.min(0.7, hold * 0.3),
+      scale: 2, offset: Math.min(0.7, hold * 0.3),
       duration: Math.min(0.3, hold * 0.25), returnToFit: true,
     };
     editingPictureView = view;
-    zoomEditor.show({ settings, maxTime: hold, hasSaved: Boolean(view.zoom) });
     mediaViewer.setZoomSelection((point) => zoomEditor.setPoint(point));
+    zoomEditor.show({ settings, maxTime: hold, hasSaved: Boolean(view.zoom) });
   }
 
   function cancelPictureZoom() {

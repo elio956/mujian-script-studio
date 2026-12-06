@@ -5,7 +5,7 @@
   const finite = (value, fallback) => Number.isFinite(value) ? value : fallback;
   const fromCents = (value) => value / 100;
 
-  function create(previewPanel, { onEdit, onSave, onCancel, onRemove }) {
+  function create(previewPanel, { onEdit, onSave, onCancel, onRemove, onPointChange }) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "button button-small image-zoom-toggle";
@@ -21,9 +21,14 @@
     form.hidden = true;
     form.setAttribute("aria-label", "图片局部放大设置");
     form.innerHTML = `
-      <div class="image-zoom-instruction">
-        <span>点击图片中的细节设定焦点</span>
-        <output name="point" aria-live="polite"></output>
+      <p class="image-zoom-instruction" id="image-zoom-coordinate-help">
+        点击图片选焦点，或输入相对于原图左上角的百分比坐标。
+      </p>
+      <div class="image-zoom-fields image-zoom-coordinates">
+        <label>X 横向（%）<input name="x" type="number" min="0" max="100" step="any" placeholder="0–100"
+          aria-describedby="image-zoom-coordinate-help" required></label>
+        <label>Y 纵向（%）<input name="y" type="number" min="0" max="100" step="any" placeholder="0–100"
+          aria-describedby="image-zoom-coordinate-help" required></label>
       </div>
       <div class="image-zoom-fields">
         <label>放大倍率<input name="scale" type="number" min="1.2" max="5" step="0.1" required></label>
@@ -42,18 +47,31 @@
     const offset = form.elements.namedItem("offset");
     const duration = form.elements.namedItem("duration");
     const returnToFit = form.elements.namedItem("returnToFit");
-    const pointStatus = form.elements.namedItem("point");
+    const x = form.elements.namedItem("x");
+    const y = form.elements.namedItem("y");
+    const save = form.querySelector("[type=submit]");
     const remove = form.querySelector("[data-zoom-action=remove]");
     let viewTime = 0;
-    let point = { x: 0.5, y: 0.5 };
 
     function setAvailable(available) {
       button.hidden = !available;
     }
 
-    function setPoint({ x, y }) {
-      point = { x: clamp(finite(x, 0.5), 0, 1), y: clamp(finite(y, 0.5), 0, 1) };
-      pointStatus.value = `焦点 ${Math.round(point.x * 100)}% / ${Math.round(point.y * 100)}%`;
+    function coordinate() {
+      if (!x.validity.valid || !y.validity.valid) return null;
+      return { x: x.valueAsNumber / 100, y: y.valueAsNumber / 100 };
+    }
+
+    function updatePoint() {
+      const point = coordinate();
+      save.disabled = !point;
+      onPointChange(point);
+    }
+
+    function setPoint(point) {
+      x.value = Number.isFinite(point?.x) ? Number((point.x * 100).toFixed(2)) : "";
+      y.value = Number.isFinite(point?.y) ? Number((point.y * 100).toFixed(2)) : "";
+      updatePoint();
     }
 
     function timingBounds() {
@@ -91,7 +109,7 @@
       setPoint(settings);
       button.setAttribute("aria-expanded", "true");
       form.hidden = false;
-      scale.focus({ preventScroll: true });
+      x.focus({ preventScroll: true });
     }
 
     function close() {
@@ -107,6 +125,8 @@
     });
     form.querySelector("[data-zoom-action=cancel]").addEventListener("click", () => onCancel());
     remove.addEventListener("click", () => onRemove());
+    x.addEventListener("input", updatePoint);
+    y.addEventListener("input", updatePoint);
     offset.addEventListener("input", () => updateTimingLimits(false));
     returnToFit.addEventListener("change", () => updateTimingLimits(true));
     form.addEventListener("keydown", (event) => {
@@ -117,6 +137,8 @@
     });
     form.addEventListener("submit", (event) => {
       event.preventDefault();
+      const point = coordinate();
+      if (!point) return;
       const { start, minimum, maximum } = timingBounds();
       const seconds = clamp(Math.round(finite(duration.valueAsNumber, 1) * 100), minimum, maximum);
       if (seconds <= 0) return;
