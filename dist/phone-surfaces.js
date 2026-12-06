@@ -103,6 +103,12 @@
     const back = screen.querySelector(".chat-return");
     const viewer = screen.querySelector(".phone-media-viewer");
     const base = [...screen.children].filter(node => node !== status && node !== viewer);
+    const typingParts = [screen.querySelector(".phone-chat-footer"), screen.querySelector("#phone-typing-keyboard")]
+      .filter(Boolean).map(node => {
+        const anchor = document.createComment("group composer position");
+        node.before(anchor);
+        return { node, anchor };
+      });
     const banner = button("phone-message-banner", "打开来信");
     const bannerAvatar = element("span", "phone-message-banner-avatar");
     const bannerDetails = element("span", "phone-message-banner-details");
@@ -123,12 +129,16 @@
     const caption = element("span");
     const log = element("div", "phone-quick-chat-log chat-messages");
     const rows = element("div", "conversation-items");
+    const typingDock = element("div", "phone-quick-chat-composer");
+    typingDock.hidden = true;
+    typingDock.inert = true;
     log.tabIndex = 0;
     log.setAttribute("aria-label", "会话记录");
+    log.setAttribute("data-follow-latest", "");
     log.append(rows);
     heading.append(title, caption);
     head.append(close, heading, expand);
-    sheet.append(head, log);
+    sheet.append(head, log, typingDock);
     overlay.append(shade, sheet);
     overlay.hidden = true;
     overlay.setAttribute("aria-label", "聊天小窗");
@@ -155,6 +165,9 @@
     let renderedQuick;
     let renderedId;
     let renderedCount = 0;
+    let typingRoom;
+    let typingDockMounted = false;
+    let followsLatest = true;
     const read = new Map();
     const attachmentButtons = new WeakMap();
 
@@ -251,11 +264,33 @@
       banner.setAttribute("aria-label", `打开${record.sender}的消息，${record.preview}`);
     }
 
-    function drawQuick(panel) {
+    function followLatest(enabled) {
+      followsLatest = enabled;
+      log.toggleAttribute("data-follow-latest", enabled);
+    }
+
+    function pinLatest() {
+      if (overlay.hidden || (!followsLatest && typingDock.hidden)) return;
+      const bottom = log.scrollHeight - log.clientHeight;
+      if (log.scrollTop < bottom - 1) log.scrollTop = bottom;
+    }
+
+    function moveTypingParts(mount) {
+      if (mount === typingDockMounted) return;
+      typingDockMounted = mount;
+      for (const { node, anchor } of typingParts) {
+        if (mount) typingDock.append(node);
+        else anchor.after(node);
+      }
+    }
+
+    function drawQuick(panel, follow) {
       const room = model.phoneHistory.rooms.get(panel.id);
       const count = bounds(room, "records");
-      const pinned = log.scrollHeight - log.scrollTop - log.clientHeight < 30;
-      if (renderedId !== panel.id || renderedCount > count) {
+      const changedRoom = renderedId !== panel.id;
+      const newReply = panel === reply && room.records.slice(renderedCount, count).some(record => record.event.recipient);
+      if (follow || changedRoom || newReply) followLatest(true);
+      if (changedRoom || renderedCount > count) {
         renderedCount = 0;
         rows.replaceChildren();
       }
@@ -272,7 +307,6 @@
       }
       rows.append(fragment);
       if (!count && !rows.hasChildNodes()) rows.append(element("p", "phone-quick-chat-empty", "还没有消息"));
-      if (renderedId !== panel.id || pinned || renderedCount === 0) log.scrollTop = log.scrollHeight;
       renderedId = panel.id;
       renderedCount = count;
       overlay.dataset.expanded = String(panel.expanded);
@@ -281,6 +315,7 @@
       expand.textContent = panel.expanded ? "↙" : "↗";
       expand.setAttribute("aria-label", panel.expanded ? "缩小会话" : "展开会话");
       expand.setAttribute("aria-pressed", String(panel.expanded));
+      pinLatest();
     }
 
     function drawInbox() {
@@ -329,7 +364,7 @@
       else delete viewer.dataset.privateMediaRoom;
     }
 
-    function draw(force = false) {
+    function draw(force = false, follow = false) {
       const { notifications, privateNotifications } = model.phoneHistory;
       const count = arrived(notifications, time);
       const currentClock = clock();
@@ -344,18 +379,28 @@
       const bannerRecord = groupVisible && !viewerVisible && !quick && canShow && latest !== dismissed ? latest : undefined;
       const panel = quick ?? (bannerRecord ? undefined : automatic);
       const panelOpen = showCenter || Boolean(panel);
+      const showTyping = Boolean(typingParts.length && typingRoom && panel?.id === typingRoom && !viewerVisible && !showCenter);
+      const typingOpened = showTyping && typingDock.hidden;
+      const openedPanel = Boolean(panel && overlay.hidden);
       if (force && bannerRecord) showing = undefined;
       drawBanner(bannerRecord);
 
-      if (!(force || currentClock !== previousClock || panel !== renderedQuick)) return;
+      if (!(force || follow || currentClock !== previousClock || panel !== renderedQuick || showTyping !== !typingDock.hidden)) {
+        if (showTyping) pinLatest();
+        return;
+      }
       previousClock = currentClock;
       renderedQuick = panel;
       center.element.hidden = !showCenter;
       inbox.element.hidden = view === GROUP;
       overlay.hidden = !panel;
+      moveTypingParts(Boolean(typingRoom));
+      typingDock.hidden = !showTyping;
       status.setAttribute("aria-expanded", String(showCenter));
       if (!viewerVisible || viewer.dataset.mediaViewerMode !== "manual") {
-        base.forEach(node => { node.inert = view !== GROUP || panelOpen; });
+        base.forEach(node => {
+          if (node.parentElement === screen) node.inert = view !== GROUP || panelOpen;
+        });
         inbox.element.inert = panelOpen;
         overlay.inert = showCenter || Boolean(privateViewerRoom);
         status.inert = showCenter;
@@ -365,7 +410,7 @@
           markRead(panel.id);
           if (latest?.id === panel.id) dismissed = latest;
         }
-        drawQuick(panel);
+        drawQuick(panel, follow || openedPanel || typingOpened);
       }
       if (showCenter) drawCenter(count);
       if (view === "inbox") drawInbox();
@@ -394,18 +439,27 @@
       event.stopPropagation();
       closeQuick();
     });
+    log.addEventListener("scroll", () => {
+      if (!overlay.hidden && typingDock.hidden) followLatest(log.scrollHeight - log.scrollTop - log.clientHeight < 12);
+    }, { passive: true });
+    const layoutObserver = new ResizeObserver(pinLatest);
+    layoutObserver.observe(log);
+    layoutObserver.observe(rows);
     if (viewer) new MutationObserver(refresh).observe(viewer, {
       attributes: true, attributeFilter: ["hidden", "data-private-media-room"],
     });
 
     return {
-      update(timeline, position, visibleEvents, seek = false) {
+      update(timeline, position, visibleEvents, seek = false, typingContact) {
         const nextModel = timeline !== model;
         const rewound = position + 0.001 < time;
         const revisited = rewound || (seek && position !== time);
         const eventsChanged = eventCount !== visibleEvents;
+        const nextTypingRoom = typingContact ? `private:${typingContact}` : undefined;
+        const typingChanged = typingRoom !== nextTypingRoom;
         eventCount = visibleEvents;
         time = position;
+        typingRoom = nextTypingRoom;
         if (nextModel) {
           model = timeline;
           view = GROUP;
@@ -427,7 +481,7 @@
           quick.id !== GROUP && !bounds(model.phoneHistory.rooms.get(quick.id), "records"));
         if (discardQuick) quick = undefined;
         if (quick) markRead(quick.id);
-        draw(nextModel || eventsChanged || rewound || Boolean(discardQuick));
+        draw(nextModel || eventsChanged || typingChanged || Boolean(discardQuick), rewound || seek);
       },
       attachmentButton,
       setMediaAttachment,

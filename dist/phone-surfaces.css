@@ -115,7 +115,7 @@
 .phone-screen .phone-quick-chat-sheet {
   position: relative;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
   height: 75cqh;
   max-height: 100%;
   padding-bottom: 2cqh;
@@ -178,7 +178,16 @@
 }
 
 .phone-screen .phone-quick-chat-log { min-height: 0; overscroll-behavior: contain; }
+.phone-screen .phone-quick-chat-log[data-follow-latest] { overflow-anchor: none; }
 .phone-screen .phone-quick-chat-empty { text-align: center; color: var(--phone-muted); }
+.phone-screen .phone-quick-chat-composer {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--phone-chrome);
+}
+.phone-screen .phone-quick-chat-composer[hidden] { display: none; }
 .phone-screen .phone-media-viewer[data-media-viewer-mode="manual"] { z-index: 10; }
 .phone-screen .phone-media-viewer[data-media-viewer-mode="scripted"][data-private-media-room] { z-index: 8; }
 .phone-screen .phone-notification-center { touch-action: none; }

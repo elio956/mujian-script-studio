@@ -82,7 +82,6 @@
     .map(([id, name]) => ({ id, name, category: "wallpaper" }));
   const PICTURE_CATALOGS = { images: STOCK_PICTURES, stickers: STOCK_STICKERS, avatars: AVATAR_CATALOG, wallpaper: STOCK_WALLPAPERS };
   const GRAPHEMES = typeof Intl.Segmenter === "function" ? new Intl.Segmenter("zh", { granularity: "grapheme" }) : null;
-  const T9_DIGITS = "22233344455566677778889999";
   const KEYBOARD_OPEN_TIME = 0.26;
   const KEYSTROKE_TIME = 0.13;
   const CHECK_MESSAGE_TIME = 0.24;
@@ -664,13 +663,12 @@
     let typingLength = 0;
     const steps = characters.map(character => {
       const syllable = phonetics[characterIndex]?.toLowerCase().replaceAll("ü", "v") ?? "";
-      const pinyin = /\p{Script=Han}/u.test(character) && /^[a-z]+$/.test(syllable) ? syllable : "";
+      const pinyin = /\p{Script=Han}/u.test(character) && /^[a-z]+$/.test(syllable) ? syllable.slice(0, 2) : "";
       const letters = pinyin || (/^[a-z]$/i.test(character) ? character.toLowerCase() : "");
-      const keys = Array.from(letters, letter => T9_DIGITS[letter.charCodeAt(0) - 97]);
+      const keys = Array.from(letters);
       if (character === " ") keys.push("space");
       else if (character === "," || character === "，") keys.push("，");
       else if (character === "." || character === "。") keys.push("。");
-      else if (/^[1-9]$/.test(character)) keys.push(character);
       characterIndex += Array.from(character).length;
       textEnd += character.length;
       typingLength += keys.length ? keys.length * KEYSTROKE_TIME : 0.18;
@@ -719,13 +717,18 @@
     return { stages, end: point, sheet, lastEmoji };
   }
 
-  function appendKeySounds(cues, { steps, inputAt, speed }) {
-    let previousEnd = 0;
-    for (const { keys, end } of steps) {
-      for (const [index, key] of keys.entries()) {
-        if (typingKeys.has(key)) cues.push({ kind: "tap", at: inputAt + (previousEnd + index * KEYSTROKE_TIME) / speed });
+  function appendKeySounds(cues, inputs) {
+    let keyCount = 0;
+    for (const { steps, inputAt, speed } of inputs) {
+      let previousEnd = 0;
+      for (const { keys, end } of steps) {
+        for (const [index, key] of keys.entries()) {
+          if (typingKeys.has(key) && ++keyCount % 2 === 0) {
+            cues.push({ kind: "tap", at: inputAt + (previousEnd + index * KEYSTROKE_TIME) / speed });
+          }
+        }
+        previousEnd = end;
       }
-      previousEnd = end;
     }
   }
 
@@ -752,6 +755,7 @@
         replyWindows.push(replyWindow);
       }
       replyWindow.end = end;
+      return replyWindow;
     }
 
     for (const event of steps) {
@@ -783,22 +787,21 @@
         continue;
       }
 
-      if (isOwn(speaker) && (type === "message" || event.emojiParts)) {
-        const keyboardOpen = type === "message" && previousMessage &&
+      if (isOwn(speaker) && (type === "message" || event.recipient || event.emojiParts)) {
+        const keyboardOpen = previousMessage && previousMessage.recipient === event.recipient &&
           (previousMessage.typing || previousMessage.emojiComposition?.sheet === "keyboard");
         if (keyboardOpen) previousMessage.keepKeyboard = true;
         event.typingStart = next;
         let sendAt;
         if (event.emojiParts) {
           event.emojiComposition = prepareEmojiComposition(event.emojiParts, next, keyboardOpen);
-          for (const stage of event.emojiComposition.stages) {
-            if (stage.typing) appendKeySounds(typingCues, stage.typing);
-          }
+          const keyboardInputs = event.emojiComposition.stages.map(stage => stage.typing).filter(Boolean);
+          appendKeySounds(typingCues, keyboardInputs);
           sendAt = event.emojiComposition.stages.at(-1).start;
           event.at = event.emojiComposition.end;
         } else {
           event.typing = prepareTyping(text, next, keyboardOpen);
-          appendKeySounds(typingCues, event.typing);
+          appendKeySounds(typingCues, [event.typing]);
           sendAt = event.typing.sendAt;
           event.at = sendAt + SEND_PRESS_TIME;
         }
@@ -806,7 +809,7 @@
         typingCues.push({ kind: "send", at: sendAt });
         const sendDuration = STOCK_MEDIA.get("stock-ios-message-sent")?.duration ?? 0;
         playThrough = Math.max(playThrough, sendAt + sendDuration);
-        previousMessage = type === "message" ? event : undefined;
+        previousMessage = type === "message" || event.recipient ? event : undefined;
         next = event.at;
       } else if (!MEDIA_GROUPS[type]?.loop && type !== "sfx") {
         previousMessage = undefined;
@@ -841,7 +844,11 @@
       event.duration = event.clipHold ?? defaultHold;
       event.trim = { seconds: event.duration, ...holdRange(type, media) };
       next += event.duration;
-      if (event.recipient || replyWindow && contact === replyWindow.contact) showPrivateRoom(contact, event.at, next);
+      if (event.recipient) {
+        event.replyWindow = showPrivateRoom(contact, event.typingStart ?? event.at, next);
+      } else if (replyWindow && contact === replyWindow.contact) {
+        showPrivateRoom(contact, event.at, next);
+      }
     }
     for (const event of loops) {
       if (event.clipHold !== undefined) {
@@ -1485,13 +1492,20 @@
   }
 
   function draw(follow = true, mediaSeek = false) {
-    drawChat(follow);
-    phoneSurfaces.update(timeline, time, renderedCount, mediaSeek);
+    const typingIndex = typingStepIndex(timeline.compositions, time, "at");
+    const pending = timeline.compositions[typingIndex];
+    const lastSent = timeline.compositions[typingIndex - 1];
+    const sent = lastSent?.replyWindow && time >= lastSent.replyWindow.end ? undefined : lastSent;
+    const typing = typingState(pending, sent);
+    const composing = pending && time >= pending.typingStart ? pending : sent;
+    const typingContact = !manualEmoji && (typing.phase || typing.emojiPhase) ? composing?.recipient : undefined;
+    drawChat(follow, typing);
+    phoneSurfaces.update(timeline, time, renderedCount, mediaSeek, typingContact);
     syncMediaViewer(mediaSeek, follow);
     if (!running) drawMusicIndicator();
   }
 
-  function drawChat(follow) {
+  function drawChat(follow, typing) {
     const limit = timeline.events.findIndex((event) => event.at > time);
     const count = limit < 0 ? timeline.events.length : limit;
     progress.value = String(time);
@@ -1501,8 +1515,6 @@
     currentTime.textContent = clock(time);
     window.MujianTimeline?.setTime(time);
     const sameRows = renderedTimeline === timeline && renderedCount === count;
-    const typingIndex = typingStepIndex(timeline.compositions, time, "at");
-    const typing = typingState(timeline.compositions[typingIndex], timeline.compositions[typingIndex - 1]);
     const composerResizes = typing.progress !== renderedTyping.progress || typing.text !== renderedTyping.text ||
       Boolean(typing.phase) !== Boolean(renderedTyping.phase) || typing.emojiProgress !== renderedTyping.emojiProgress;
     if (sameRows && !composerResizes) {

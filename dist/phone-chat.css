@@ -498,17 +498,16 @@
 }
 .phone-screen .phone-keyboard-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, .72fr);
+  grid-template-columns: repeat(20, minmax(0, 1fr));
   grid-template-rows: repeat(4, minmax(0, 1fr));
   gap: var(--key-gap);
 }
 .phone-screen .phone-typing-key {
   display: flex;
+  grid-column: span 2;
   min-inline-size: 0;
   align-items: center;
   justify-content: center;
-  flex-direction: column;
-  gap: clamp(0px, .2cqi, 1.5px);
   border: 1px solid var(--phone-keyboard-line);
   border-radius: clamp(3px, 1.8cqi, 8px);
   background: var(--phone-key);
@@ -517,23 +516,17 @@
   font-weight: 620;
   line-height: 1;
 }
-.phone-screen .phone-typing-key b {
-  font-size: clamp(.47rem, 3.4cqi, .85rem);
-  font-weight: 720;
-}
-.phone-screen .phone-typing-key small {
-  color: var(--phone-muted);
-  font-size: clamp(.33rem, 2.25cqi, .61rem);
-  letter-spacing: .035em;
-}
+.phone-screen .phone-typing-key[data-typing-key='a'] { grid-column: 2 / span 2; }
 .phone-screen .phone-typing-key--control { background: var(--phone-control-key); }
-.phone-screen .phone-typing-key--space { grid-column: span 2; }
+.phone-screen .phone-typing-key--wide { grid-column: span 3; }
+.phone-screen .phone-typing-key--space { grid-column: span 9; }
 .phone-screen .phone-typing-key.is-key-pressed {
   border-color: var(--phone-highlight);
   background: var(--phone-pressed-key);
   transform: translateY(1px);
 }
 .phone-screen #phone-send-button {
+  grid-column: span 4;
   border-color: transparent;
   background: var(--phone-send-key);
   color: var(--phone-send-ink);
