@@ -5,6 +5,7 @@
   const MAX_SCRIPT = 100000;
   const MAX_LINES = 2500;
   const SCRIPT_COMMAND = /^(?:\[([^\]]+)\]|【([^】]+)】)\s*[:：]?\s*(.*)$/;
+  const SCRIPT_DIALOGUE = /^([^:：]{1,48})[:：]\s*(.*)$/;
   const SCRIPT_SECONDS = /^(\d+(?:\.\d+)?)\s*秒?$/;
   const CLIP_HOLD_SUFFIX = /\s+(?:\[停留\]|【停留】)\s*[:：]?\s*(.*)$/;
   const LEGACY_HOLD_COMMANDS = new Set(["图片", "表情包", "视频"]);
@@ -16,6 +17,7 @@
   const CHAT_ASSET_HOLD = 1.85;
   const PHOTO_VIEW_HOLD = 2;
   const MAX_IMAGE_BYTES = 15000000;
+  const IMAGE_ID = /^[a-z0-9_-]{1,65}$/i;
   const VISUAL_CATEGORIES = { images: undefined, wallpaper: undefined, stickers: "sticker", emoji: "expression" };
   const MAX_AVATAR_DATA = 40000;
   const MAX_AVATAR_TOTAL = 480000;
@@ -269,7 +271,7 @@
     return raw.map((image) => {
       const data = image?.data;
       const hasData = typeof data === "string" && data.length <= Math.ceil(MAX_IMAGE_BYTES / 3) * 4 + 100 && ART_FORMAT.test(data);
-      if (typeof image?.id !== "string" || !/^[a-z0-9_-]{1,65}$/i.test(image.id) ||
+      if (typeof image?.id !== "string" || !IMAGE_ID.test(image.id) ||
           ids.has(image.id) || (!hasData && (portable || data !== undefined))) {
         throw new Error("素材无效或超出大小限制。");
       }
@@ -332,7 +334,7 @@
     for (const entry of raw.slice(0, lineCount)) {
       const { line, id, speaker, width, height } = entry ?? {};
       if (!Number.isInteger(line) || line < 1 || line > lineCount ||
-          typeof id !== "string" || !/^[a-z0-9_-]{1,65}$/i.test(id) ||
+          typeof id !== "string" || !IMAGE_ID.test(id) ||
           typeof speaker !== "string" || !speaker || speaker.length > 48 ||
           !validStickerSize({ width, height })) continue;
       sizes.set(line, { id, speaker, width, height });
@@ -872,9 +874,20 @@
       const original = raw.trim();
       if (!original) continue;
       lineNumber = index + 1;
-      const originalCommand = original.match(SCRIPT_COMMAND);
-      const verb = originalCommand && (originalCommand[1] || originalCommand[2]).trim();
       const isAction = ACTION_LINE.test(original);
+      const dialogue = original.match(SCRIPT_DIALOGUE);
+      const speaker = dialogue?.[1].trim();
+      const hasSpeaker = speaker && !/^\d+$/.test(speaker);
+      let originalCommand = original.match(SCRIPT_COMMAND);
+      if (!originalCommand && !isAction && hasSpeaker) {
+        const attachment = dialogue[2].match(SCRIPT_COMMAND);
+        const kind = (attachment?.[1] || attachment?.[2])?.trim();
+        if (kind === "图片" && IMAGE_ID.test(attachment[3].trim())) {
+          actor = speaker;
+          originalCommand = attachment;
+        }
+      }
+      const verb = originalCommand && (originalCommand[1] || originalCommand[2]).trim();
       holdSuffix = !isAction && LEGACY_HOLD_COMMANDS.has(verb) ? original.match(CLIP_HOLD_SUFFIX) : null;
       const line = holdSuffix ? original.slice(0, holdSuffix.index) : original;
       const command = holdSuffix ? line.match(SCRIPT_COMMAND) : originalCommand;
@@ -984,9 +997,8 @@
         continue;
       }
 
-      const dialogue = line.match(/^([^:：]{1,48})[:：]\s*(.*)$/);
-      if (dialogue && dialogue[1].trim() && !/^\d+$/.test(dialogue[1].trim())) {
-        actor = dialogue[1].trim();
+      if (hasSpeaker) {
+        actor = speaker;
         if (dialogue[2]) add("message", emojiComposer.expressionSequence(dialogue[2], emojiLookup) ?? dialogue[2], actor);
       } else {
         actor = "我";
