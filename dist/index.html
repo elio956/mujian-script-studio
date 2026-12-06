@@ -52,6 +52,7 @@
   <script defer src="./media-storage.js"></script>
   <script defer src="./app.js"></script>
   <script defer src="./sender-picker.js"></script>
+  <script defer src="./workspace-resize.js"></script>
   <script defer src="./offline-start.js"></script>
 </head>
 <body>
@@ -82,7 +83,7 @@
 
   <main class="studio">
     <div class="workspace">
-      <section class="panel library-panel" aria-labelledby="library-title">
+      <section class="panel library-panel" id="library-panel" aria-labelledby="library-title">
         <header class="panel-head">
           <h2 id="library-title"><span class="heading-icon icon-library" aria-hidden="true"></span> 素材库</h2>
           <div class="library-actions">
@@ -119,7 +120,10 @@
         <div id="stickers-grid" class="asset-grid" aria-label="点击素材插入剧本"></div>
         <p id="asset-type-note" class="asset-type-note" hidden></p>
       </section>
-      <section class="panel preview-panel" aria-labelledby="preview-title">
+      <div class="workspace-divider" data-workspace-divider="library" role="separator" tabindex="0"
+        aria-label="调整素材库与设备预览的宽度" aria-orientation="vertical" aria-controls="library-panel preview-panel"
+        title="左右拖动调整宽度，双击恢复默认"></div>
+      <section class="panel preview-panel" id="preview-panel" aria-labelledby="preview-title">
         <header class="panel-head">
           <h2 id="preview-title"><span class="heading-icon icon-device" aria-hidden="true"></span> 设备预览</h2>
           <div class="phone-preview-options">
@@ -186,7 +190,10 @@
           </div>
         </div>
       </section>
-      <section class="panel editor-panel" aria-labelledby="editor-title">
+      <div class="workspace-divider" data-workspace-divider="preview" role="separator" tabindex="0"
+        aria-label="调整设备预览与剧本编辑的宽度" aria-orientation="vertical" aria-controls="preview-panel editor-panel"
+        title="左右拖动调整宽度，双击恢复默认"></div>
+      <section class="panel editor-panel" id="editor-panel" aria-labelledby="editor-title">
         <header class="panel-head editor-head">
           <h2 id="editor-title"><span class="heading-icon icon-script" aria-hidden="true"></span> 剧本编辑</h2>
           <span class="editor-format">群聊脚本</span>

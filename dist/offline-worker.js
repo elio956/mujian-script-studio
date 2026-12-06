@@ -10,7 +10,7 @@ const CORE_FILES = new Set([
   "/emoji-composer.js", "/image-library.js", "/image-zoom-editor.js", "/local-media-folder.js",
   "/media-catalog.js", "/media-storage.js", "/media-viewer.js", "/music-signal.js", "/offline-start.js",
   "/phone-inbox.js", "/phone-notification-center.js", "/phone-surfaces.js", "/sender-picker.js",
-  "/sticker-crop.js", "/sticker-resize.js", "/theme.js", "/timeline.js", "/typing-keys.js", "/video-export.js",
+  "/sticker-crop.js", "/sticker-resize.js", "/theme.js", "/timeline.js", "/typing-keys.js", "/video-export.js", "/workspace-resize.js",
   "/vendor/pinyin-pro/index.js", "/vendor/wechat-online/components.js", "/vendor/wechat-online/emoji/manifest.js",
   "/audio-mixer.css", "/avatar-picker.css", "/emoji-panel.css", "/image-library.css", "/image-zoom-editor.css",
   "/media-viewer.css", "/phone-chat-controls.css", "/phone-chat.css", "/phone-inbox.css", "/phone-music.css",

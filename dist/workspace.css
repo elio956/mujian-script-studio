@@ -11,15 +11,50 @@
 }
 
 .workspace {
-  grid-template-columns: minmax(185px, 23fr) minmax(211px, 25fr) minmax(300px, 52fr);
-  grid-template-areas: 'library preview editor';
+  --workspace-library-min: 185px;
+  --workspace-preview-min: 211px;
+  --workspace-editor-min: 300px;
+  grid-template-columns:
+    minmax(var(--workspace-library-min), var(--workspace-library-share, 23fr))
+    var(--studio-gap)
+    minmax(var(--workspace-preview-min), var(--workspace-preview-share, 25fr))
+    var(--studio-gap)
+    minmax(var(--workspace-editor-min), var(--workspace-editor-share, 52fr));
+  grid-template-areas: 'library divider-library preview divider-preview editor';
   grid-template-rows: var(--workspace-height);
-  gap: var(--studio-gap);
+  gap: var(--studio-gap) 0;
 }
 
 .workspace > .library-panel { grid-area: library; }
 .workspace > .preview-panel { grid-area: preview; }
 .workspace > .editor-panel { grid-area: editor; }
+.workspace-divider[data-workspace-divider='library'] { grid-area: divider-library; }
+.workspace-divider[data-workspace-divider='preview'] { grid-area: divider-preview; }
+
+.workspace-divider {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  cursor: col-resize;
+  touch-action: none;
+  border-radius: 4px;
+}
+
+.workspace-divider::before {
+  content: "";
+  width: 3px;
+  height: 34px;
+  border-radius: 4px;
+  background: var(--line-strong, var(--line));
+}
+
+.workspace-divider:is(:hover, :focus-visible, [data-dragging]) {
+  background: color-mix(in srgb, var(--focus), transparent 84%);
+}
+.workspace-divider:is(:hover, :focus-visible, [data-dragging])::before { background: var(--focus); }
+.workspace-divider:focus-visible { outline: 1px solid var(--focus); outline-offset: -1px; }
+.workspace[data-resizing] { user-select: none; cursor: col-resize; }
 
 .workspace > .library-panel,
 .workspace > .preview-panel,
@@ -385,8 +420,10 @@
     grid-template-columns: minmax(205px, .74fr) minmax(0, 1fr);
     grid-template-areas: 'preview editor' 'library library';
     grid-template-rows: var(--workspace-height) auto;
+    column-gap: var(--studio-gap);
   }
 
+  .workspace-divider { display: none; }
   .library-panel .asset-grid { max-height: 235px; }
 }
 
