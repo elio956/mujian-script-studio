@@ -261,6 +261,24 @@
     });
   }
 
+  async function backUpArchiveAssets(assets) {
+    if (!assets.length) return;
+    const execute = async () => {
+      for (const { category, id } of assets) {
+        const entry = await readEntry(assetKey(category, id));
+        if (!entry || entry.deleted) throw new Error("存档引用的素材已不在本机素材库。");
+        if (!entry.pending) {
+          const response = await cloudRequest(cloudAssetPath(category, id), { method: "HEAD" }, 15000);
+          if (response.ok) continue;
+          if (response.status !== 404) throw new Error(`素材「${entry.name}」暂时无法连接云端。`);
+        }
+        const version = await sendCloud(entry);
+        await settle(entry, version);
+      }
+    };
+    await (navigator.locks ? navigator.locks.request("mujian-media-backup", execute) : execute());
+  }
+
   async function pendingCount() {
     return transact("readonly", (store) => store.index("pending").count(1));
   }
@@ -358,5 +376,5 @@
 
   window.addEventListener("online", () => schedule());
   window.addEventListener("focus", () => { if (Date.now() - lastSync > 30000) schedule(); });
-  window.MujianMediaStorage = { put, get, list, remove, sync, onChange, backupToFolder };
+  window.MujianMediaStorage = { put, get, list, remove, sync, onChange, backupToFolder, backUpArchiveAssets };
 })();

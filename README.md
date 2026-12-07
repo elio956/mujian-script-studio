@@ -29,6 +29,7 @@
 | 图片、视频查看和局部放大 | `dist/media-viewer.js`、`dist/image-zoom-editor.js`、`dist/app.js` 的 `syncMediaViewer` |
 | 音量、心跳、音乐音浪、视频录制 | `dist/audio-mixer.js`、`dist/heartbeat-audio.js`、`dist/music-signal.js`、`dist/video-export.js`，录制从 `dist/app.js` 的 `exportVideo` 进入 |
 | 本机和云端素材、离线启动 | `dist/media-storage.js`、`dist/local-media-folder.js`、`dist/offline-worker.js`、`worker/index.mjs` |
+| 按小说分组的云端存档及本机回滚 | `dist/project-archives.js`、`dist/app.js` 的存档读写、`worker/index.mjs` 的 `/api/archives` |
 | 站点构建、交接页发布 | `.openai/hosting.json`、`scripts/build-site.mjs`、`dist/handoff.html` |
 
 ## 剧本与存储
@@ -47,7 +48,9 @@
 [私信回复] 小林：我看到了。
 ```
 
-- **草稿**保存在当前浏览器。剧本、时长、放大、表情包尺寸和其他设置随「导出剧本」生成的 JSON 迁移。调整数据结构时测试现有 JSON 的导入和刷新复播。
+- **草稿**自动保存在当前浏览器。跨设备可以使用「云端存档」，也可以用「导出剧本」和「导入剧本」迁移 JSON。
+- **云端存档**从顶栏打开，选择或新建小说。每部小说有三个存档位，各自显示场景名称和保存时间。点「保存」并等到「已同步」后，在另一台设备用同一账号读取。存档随剧本保存轨道与片段音量、淡入淡出、时长、位置、打字速度、手机显示设置和预览位置。引用的自定义文件先核对是否已备份到同账号的私有素材库，读取时从现有素材库恢复。
+- **回滚**在云端存档窗口底部。每次读取前先在本机保存原场景，刷新后仍可回滚。回滚前也会留一份当前状态，方便恢复误回滚。回滚备份保存在执行读取的浏览器。
 - **自定义素材**按浏览器 IndexedDB、本机授权文件夹、账号私有云备份的顺序读取。上传先存本机，后台用 `/api/media` 同步到 Sites 的 R2。授权文件夹按设备选择。用统一的素材 ID 将剧本、素材库和时间轴对应起来。
 - **音频片段**在时间轴选中后点「片段音量」，或右键打开。片段音量 100% 对应轨道音量，淡入和淡出分别按秒设置。修改随草稿及导出的 JSON 保存。
 - **心跳**在「素材库 → 音效 → 环境音」。把心跳拖到轨道，打开「片段音量」调节 40–180 BPM，默认 80 BPM。拖片段右缘改持续时间。每一拍包含一组「咚咚」。

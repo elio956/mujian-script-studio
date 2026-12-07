@@ -1,0 +1,55 @@
+.archive-dialog {
+  inline-size: min(520px, calc(100% - 26px));
+  max-block-size: calc(100dvh - 32px);
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 16px 50px #13241f50;
+}
+
+.archive-dialog::backdrop { background: #0c1513a6; }
+.archive-dialog header, .archive-slot, .archive-rollback {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.archive-dialog header {
+  padding: 14px 18px;
+  background: var(--inset);
+  border-block-end: 1px solid var(--line);
+}
+.archive-dialog h2, .archive-slot h3 { margin: 0; font-size: 1rem; }
+.archive-body { display: grid; gap: 12px; padding: 14px 18px; }
+.archive-novel { display: flex; flex-wrap: wrap; gap: 8px; }
+.archive-novel label { min-inline-size: 0; flex: 1 1 150px; display: grid; gap: 5px; font-size: .84rem; font-weight: 650; }
+.archive-novel select, .archive-novel input {
+  inline-size: 100%;
+  min-block-size: 35px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 5px 8px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+}
+.archive-slots { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 9px; }
+.archive-slot { min-block-size: 63px; padding: 8px 11px; }
+.archive-slot + .archive-slot { border-block-start: 1px solid var(--line); }
+.archive-slot-actions { flex: none; display: flex; gap: 5px; }
+.archive-dialog p { margin: 0; color: var(--muted); font-size: .82rem; overflow-wrap: anywhere; }
+.archive-slot p { margin-block-start: 4px; }
+.archive-rollback { gap: 8px; }
+.archive-status:empty { display: none; }
+.archive-status.is-error { color: var(--warning-ink, var(--ink)); }
+.archive-dialog button:disabled { opacity: .53; cursor: default; }
+
+@media (max-width: 400px) {
+  .top-actions { flex-wrap: wrap; justify-content: flex-end; }
+  #open-archives { padding-inline: 5px; }
+  .archive-body, .archive-dialog header { padding-inline: 12px; }
+  .archive-slot { padding-inline: 8px; }
+  .archive-slot .button { padding-inline: 6px; }
+}

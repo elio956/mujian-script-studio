@@ -80,7 +80,7 @@ const workerConfig = {
   assets: {
     directory: "../client",
     binding: "ASSETS",
-    run_worker_first: ["/api/media", "/api/media/*"],
+    run_worker_first: ["/api/media", "/api/media/*", "/api/archives", "/api/archives/*"],
   },
 };
 await writeFile(path.join(dist, "server", "wrangler.json"), JSON.stringify(workerConfig, null, 2) + "\n");

@@ -163,6 +163,7 @@
   const placementStore = window.MujianTimelinePlacements;
   const heartbeatAudio = window.MujianHeartbeatAudio;
   const mediaStorage = window.MujianMediaStorage;
+  const projectArchives = window.MujianProjectArchives;
   const localFolder = window.MujianLocalMediaFolder;
   const customAvatars = new Map();
   let mediaLoad;
@@ -212,6 +213,7 @@
   let assetTab = "emoji";
   let audioFilter = "sfx";
   let announcement = "";
+  let archiveRecoveryId;
   let saveTimer;
   let dirty = false;
   let running = false;
@@ -464,24 +466,24 @@
     return { title: raw.title, script: raw.script, images, imageLibrary, stickerLibrary, avatarLibrary, media, wallpaper, avatars, phoneTheme, typingSpeed, clipHolds, clipMixes, pictureZooms, stickerSizes, audioLevels, placements };
   }
 
-  function snapshot() {
-    const { title, script, media, phoneTheme, typingSpeed, audioLevels, placements } = draft;
+  function snapshot(source = draft) {
+    const { title, script, media, phoneTheme, typingSpeed, audioLevels, placements } = source;
     const imageReference = ({ id, name, kind, data }) => ({ id, name, kind, data });
-    const images = draft.images.map(imageReference);
-    const avatars = Array.from(draft.avatars, ([speaker, value]) => AVATAR_ID.test(value)
+    const images = source.images.map(imageReference);
+    const avatars = Array.from(source.avatars, ([speaker, value]) => AVATAR_ID.test(value)
       ? { speaker, assetId: value } : { speaker, data: value });
-    const clipHolds = Array.from(draft.clipHolds, ([line, hold]) => ({ line, ...hold })).sort((a, b) => a.line - b.line);
-    const clipMixes = Array.from(draft.clipMixes, ([line, settings]) => ({ line, ...settings })).sort((a, b) => a.line - b.line);
-    const imageLibrary = serializeImageLibrary(draft.imageLibrary);
-    const stickerLibrary = serializeImageLibrary(draft.stickerLibrary);
-    const avatarLibrary = serializeImageLibrary(draft.avatarLibrary);
+    const clipHolds = Array.from(source.clipHolds, ([line, hold]) => ({ line, ...hold })).sort((a, b) => a.line - b.line);
+    const clipMixes = Array.from(source.clipMixes, ([line, settings]) => ({ line, ...settings })).sort((a, b) => a.line - b.line);
+    const imageLibrary = serializeImageLibrary(source.imageLibrary);
+    const stickerLibrary = serializeImageLibrary(source.stickerLibrary);
+    const avatarLibrary = serializeImageLibrary(source.avatarLibrary);
     const wallpaper = {
-      selected: draft.wallpaper.selected,
-      assets: draft.wallpaper.assets.map(imageReference),
-      library: serializeImageLibrary(draft.wallpaper.library),
+      selected: source.wallpaper.selected,
+      assets: source.wallpaper.assets.map(imageReference),
+      library: serializeImageLibrary(source.wallpaper.library),
     };
-    const pictureZooms = Array.from(draft.pictureZooms, ([line, zoom]) => ({ line, ...zoom }));
-    const stickerSizes = Array.from(draft.stickerSizes, ([line, size]) => ({ line, ...size }));
+    const pictureZooms = Array.from(source.pictureZooms, ([line, zoom]) => ({ line, ...zoom }));
+    const stickerSizes = Array.from(source.stickerSizes, ([line, size]) => ({ line, ...size }));
     return { version: 2, title, script, images, imageLibrary, stickerLibrary, avatarLibrary, media, wallpaper, avatars, phoneTheme, typingSpeed, clipHolds, clipMixes, pictureZooms, stickerSizes, audioLevels, placements };
   }
 
@@ -631,20 +633,30 @@
   function load() {
     try {
       const existing = localStorage.getItem(STORAGE_KEY);
-      if (existing !== null) draft = readDraft(JSON.parse(existing));
-      status(existing === null ? "示例剧本" : "已保存", "剧本保存在此浏览器");
+      if (existing !== null) {
+        const stored = JSON.parse(existing);
+        draft = readDraft(stored);
+        if (typeof stored.archiveRecoveryId === "string" && /^[a-f0-9-]{36}$/i.test(stored.archiveRecoveryId)) {
+          archiveRecoveryId = stored.archiveRecoveryId;
+        }
+      }
+      status(existing === null ? "示例剧本" : "本机已保存", "跨设备继续编辑时，请保存到云端存档。");
     } catch {
       status("存储不可用", "可继续写作，使用导出备份。", true);
     }
+  }
+
+  function storeDraft(source, recoveryId) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...snapshot(source), archiveRecoveryId: recoveryId }));
   }
 
   function flush() {
     window.clearTimeout(saveTimer);
     if (!dirty) return;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot()));
+      storeDraft(draft, archiveRecoveryId);
       dirty = false;
-      status("已保存", "剧本保存在此浏览器");
+      status("本机已保存", "跨设备继续编辑时，请保存到云端存档。");
     } catch {
       status("保存失败", "浏览器存储已满或不可用，请使用导出备份。", true);
     }
@@ -2808,6 +2820,7 @@
     document.querySelector(".studio").inert = locked;
     document.querySelector(".theme-switch").inert = locked;
     get("import-script").disabled = locked;
+    get("open-archives").disabled = locked;
     scene.readOnly = locked;
   }
 
@@ -2920,6 +2933,83 @@
     }
   }
 
+  function replaceDraft(candidate, records, previewTime) {
+    stopAudition();
+    for (const image of [...draft.images, ...draft.wallpaper.assets]) {
+      if (image.src) URL.revokeObjectURL(image.src);
+    }
+    draft = candidate;
+    applyLocalRecords(records);
+    scene.value = draft.title;
+    editor.value = draft.script;
+    announcement = "";
+    applyScript(previewTime === undefined, true, previewTime);
+    drawGallery();
+  }
+
+  function snapshotForArchive() {
+    return { version: 1, draft: structuredClone(snapshot()), previewTime: time };
+  }
+
+  async function captureArchive() {
+    await mediaLoad;
+    const stored = snapshotForArchive();
+    const used = new Set(stored.draft.script.match(/[a-z0-9_-]+/gi) ?? []);
+    for (const item of stored.draft.placements) used.add(item.assetId);
+    for (const avatar of stored.draft.avatars) used.add(avatar.assetId);
+    used.add(stored.draft.wallpaper.selected);
+    const assets = (await mediaStorage.list())
+      .filter(({ id }) => used.has(id))
+      .map(({ category, id }) => ({ category, id }));
+    await mediaStorage.backUpArchiveAssets(assets);
+    return { snapshot: stored, assets };
+  }
+
+  async function archiveMedia(assets) {
+    const records = await mediaStorage.list();
+    const available = new Set(records.map(({ category, id }) => `${category}/${id}`));
+    for (const { category, id } of assets) {
+      if (available.has(`${category}/${id}`)) continue;
+      const record = await mediaStorage.get(category, id);
+      if (!record) throw new Error(`暂时无法读取存档引用的素材「${id}」。`);
+      records.push(record);
+      available.add(`${category}/${id}`);
+    }
+    return records;
+  }
+
+  async function restoreArchive({ snapshot: incoming, assets = [] }, message) {
+    if (incoming?.version !== 1 || !Number.isFinite(incoming.previewTime) || incoming.previewTime < 0 ||
+        !Array.isArray(assets)) throw new Error("存档格式无效。");
+    const candidate = readDraft(incoming.draft);
+    await mediaLoad;
+    const records = await archiveMedia(assets);
+    flush();
+    const storedBefore = localStorage.getItem(STORAGE_KEY);
+    const previous = snapshotForArchive();
+    const previousId = archiveRecoveryId;
+    const recoveryId = await projectArchives.writeRecovery(previous);
+    let stored = false;
+    try {
+      if (storedBefore !== localStorage.getItem(STORAGE_KEY)) throw new Error("本机草稿刚被其他页面更新，请核对后重试。");
+      storeDraft(candidate, recoveryId);
+      stored = true;
+      replaceDraft(candidate, records, incoming.previewTime);
+      archiveRecoveryId = recoveryId;
+      dirty = false;
+    } catch (error) {
+      if (stored) {
+        if (storedBefore === null) localStorage.removeItem(STORAGE_KEY);
+        else localStorage.setItem(STORAGE_KEY, storedBefore);
+        replaceDraft(readDraft(previous.draft), records, previous.previewTime);
+      }
+      projectArchives.removeRecovery(recoveryId);
+      throw error;
+    }
+    projectArchives.removeRecovery(previousId);
+    status("存档已恢复", message);
+  }
+
   async function importDraft() {
     const file = fileInput.files[0];
     fileInput.value = "";
@@ -2940,18 +3030,8 @@
       const legacy = await legacyVisualRecords(candidate);
       const incoming = [...legacy.records, ...records];
       if (incoming.length) await mediaStorage.put(incoming);
-      stopAudition();
-      for (const image of [...draft.images, ...draft.wallpaper.assets]) {
-        if (image.src) URL.revokeObjectURL(image.src);
-      }
-      draft = candidate;
-      applyLocalRecords(await mediaStorage.list());
-      for (const [speaker, , id] of legacy.avatars) draft.avatars.set(speaker, id);
-      scene.value = draft.title;
-      editor.value = draft.script;
-      announcement = "";
-      applyScript();
-      drawGallery();
+      for (const [speaker, , id] of legacy.avatars) candidate.avatars.set(speaker, id);
+      replaceDraft(candidate, await mediaStorage.list());
       queueSave();
       flush();
     } catch (error) {
@@ -3206,6 +3286,12 @@
   window.addEventListener("focus", () => void updateFolderStatus());
 
   load();
+  projectArchives?.create({
+    onOpen() { setPlaying(false); stopAudition(); },
+    capture: captureArchive,
+    restore: restoreArchive,
+    async getRecovery() { return projectArchives.readRecovery(archiveRecoveryId); },
+  });
   scene.value = draft.title;
   scene.maxLength = 120;
   editor.value = draft.script;

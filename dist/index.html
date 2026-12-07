@@ -27,6 +27,7 @@
   <link rel="stylesheet" href="./sender-picker.css">
   <link rel="stylesheet" href="./sticker-crop.css">
   <link rel="stylesheet" href="./avatar-picker.css">
+  <link rel="stylesheet" href="./project-archives.css">
   <script defer src="./media-catalog.js"></script>
   <script defer src="./curated-audio.js"></script>
   <script defer src="./heartbeat-audio.js"></script>
@@ -53,6 +54,7 @@
   <script defer src="./video-export.js"></script>
   <script defer src="./local-media-folder.js"></script>
   <script defer src="./media-storage.js"></script>
+  <script defer src="./project-archives.js"></script>
   <script defer src="./app.js"></script>
   <script defer src="./sender-picker.js"></script>
   <script defer src="./workspace-resize.js"></script>
@@ -75,6 +77,7 @@
           <button type="button" data-theme-choice="dark" aria-pressed="false">夜间</button>
         </div>
         <span id="draft-status" class="save-status" role="status">草稿保存在当前浏览器</span>
+        <button type="button" class="button button-light" id="open-archives" aria-haspopup="dialog">云端存档</button>
         <button type="button" class="button button-light" id="import-script">导入剧本</button>
         <button type="button" class="button button-light" id="export-script" title="下载可重新导入幕间的 JSON 剧本">导出剧本</button>
         <button type="button" class="button button-solid" id="export-video" title="从头录制并下载手机画面" aria-describedby="video-export-status">导出视频</button>
@@ -83,6 +86,34 @@
     </div>
     <p id="video-export-status" class="video-export-status" role="status" hidden></p>
   </header>
+
+  <dialog id="archive-dialog" class="archive-dialog" aria-labelledby="archive-title">
+    <header>
+      <h2 id="archive-title">云端存档</h2>
+      <button type="button" class="button button-small" id="close-archives">关闭</button>
+    </header>
+    <div class="archive-body">
+      <div class="archive-novel">
+        <label>小说<select id="archive-novels"><option value="">新建小说</option></select></label>
+        <label>小说名称<input id="archive-novel-name" type="text" maxlength="80" autocomplete="off" placeholder="输入小说名称"></label>
+      </div>
+      <ol id="archive-slots" class="archive-slots"></ol>
+      <footer class="archive-rollback">
+        <p id="archive-recovery"></p>
+        <button type="button" class="button button-small" id="restore-archive-recovery" aria-describedby="archive-recovery">回滚</button>
+      </footer>
+      <p class="archive-status" id="archive-status" role="status"></p>
+    </div>
+  </dialog>
+  <template id="archive-slot-template">
+    <li class="archive-slot">
+      <div><h3></h3><p></p></div>
+      <div class="archive-slot-actions">
+        <button type="button" class="button button-small" data-archive-load>读取</button>
+        <button type="button" class="button button-small button-solid" data-archive-save>保存</button>
+      </div>
+    </li>
+  </template>
 
   <main class="studio">
     <div class="workspace">
