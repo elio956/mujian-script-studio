@@ -389,6 +389,20 @@ window.STUDIO_CURATED_AUDIO = [
     "documentationUrl": "https://archive.org/details/Red_Library_Animals_Dogs"
   },
   {
+    "id": "stock-dog-bark-triple",
+    "category": "ambience",
+    "name": "猛犬·三连吠",
+    "src": "./media/audio-library/dog-bark-triple.mp3",
+    "duration": 1.33,
+    "icon": "≈",
+    "description": "大狗在户外急促连吠三声，音色低沉，起声有力。",
+    "author": "USC Optical Sound Effects Library · Craig Smith",
+    "license": "CC0 1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://archive.org/details/Red_Library_Animals_Dogs",
+    "originalFile": "R29-56-Large Dog Barks Outdoors.wav"
+  },
+  {
     "id": "stock-heartbeat",
     "category": "ambience",
     "name": "心跳",
