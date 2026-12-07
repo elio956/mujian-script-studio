@@ -21,6 +21,7 @@
   const loopTypes = new Set(["bgm", "ambience"]);
   const audioTypes = new Set(["voice", "sfx", "ambience", "bgm"]);
   const assetDragType = "application/x-mujian-timeline-asset";
+  const audioClipboardType = "application/x-mujian-audio-clip";
   const assetLane = new Map([
     ["images", "visual"], ["stickers", "visual"], ["video", "visual"], ["fullscreen", "fullscreen"],
     ["voice", "voice"], ["sfx", "sfx"], ["ambience", "ambience"], ["bgm", "bgm"],
@@ -175,7 +176,7 @@
             ? event.at + Math.min(event.fades.fadeIn, length - 0.01) : event.at;
           clips.push({
             lane, label, at: event.at, seekTo, type: event.type, trim: event.trim,
-            end: Math.min(duration, event.at + length), placementId: event.placementId,
+            end: Math.min(duration, event.at + length), placementId: event.placementId, event,
           });
         }
         continue;
@@ -215,7 +216,7 @@
       const seekTo = eventSeekTime(event);
       clips.push({
         lane, label, at: start, seekTo, line: event.line, type: event.type, trim,
-        end: Math.min(duration, Math.max(hasExplicitEnd ? start : start + 0.06, end)),
+        end: Math.min(duration, Math.max(hasExplicitEnd ? start : start + 0.06, end)), event,
       });
     }
     return clips.reverse();
@@ -229,7 +230,7 @@
   }
 
   function canMix(clip) {
-    return clip && audioTypes.has(clip.type) && clip.end > clip.at;
+    return clip?.event?.media && audioTypes.has(clip.type) && clip.end > clip.at;
   }
 
   function minimumClipWidth(clip) {
@@ -316,7 +317,9 @@
     if (canMix(clip)) {
       control.dataset.audioClip = clipKey(clip);
       control.style.minWidth = audioClipWidth + "px";
-      control.title += " · 右键设置片段音量、淡入和淡出";
+      control.title += " · 右键设置片段音量、淡入和淡出，Ctrl+C 复制";
+      const removeKeys = clip.placementId ? "Backspace Delete " : "";
+      control.setAttribute("aria-keyshortcuts", removeKeys + "Control+C Meta+C");
     }
     if (clip.type === "fullscreen") {
       control.dataset.fullscreenClip = clipKey(clip);
@@ -372,7 +375,6 @@
     position = duration ? Math.min(duration, Math.max(0, value)) : 0;
     playhead.style.left = (duration ? position / duration * 100 : 0) + "%";
     playhead.hidden = duration <= 0;
-    if (play?.getAttribute("aria-pressed") === "true") revealPlayhead();
   }
 
   function revealPlayhead() {
@@ -568,6 +570,13 @@
     if (moving?.started) showMove(moving);
     closePlacementMenu();
   }, { passive: true });
+  scroll.addEventListener("wheel", (event) => {
+    if (event.ctrlKey || event.metaKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
+    const scale = event.deltaMode === 1 ? clipRowHeight : event.deltaMode === 2 ? scroll.clientWidth : 1;
+    const before = scroll.scrollLeft;
+    scroll.scrollLeft += event.deltaY * scale;
+    if (scroll.scrollLeft !== before) event.preventDefault();
+  }, { passive: false });
   surface.addEventListener("keydown", (event) => {
     const handle = resizeHandles.get(event.target);
     if (event.key === "Escape" && (resize || moving)) {
@@ -629,6 +638,12 @@
     selected?.button.setAttribute("aria-current", "true");
   }
 
+  function selectPlacement(id) {
+    const button = surface.querySelector(`[data-placement-id="${CSS.escape(id)}"]`);
+    selectSettingsClip(clipControls.get(button));
+    button?.focus({ preventScroll: true });
+  }
+
   function openClipSettings(item, trigger) {
     if (canMix(item?.clip)) {
       emit("clip-audio", { placementId: item.clip.placementId, line: item.clip.line, trigger });
@@ -639,6 +654,36 @@
 
   clipAudioButton?.addEventListener("click", () => openClipSettings(selectedClip, clipAudioButton));
   fullscreenButton?.addEventListener("click", () => openClipSettings(selectedClip, fullscreenButton));
+  function clipboardTarget(event) {
+    const target = event.target instanceof Element ? event.target : document.activeElement;
+    if (event.defaultPrevented || host.closest("[inert]") || document.querySelector("dialog[open]") ||
+        target?.isContentEditable || (target !== progress && target?.closest("input, textarea, select"))) return;
+    return target;
+  }
+
+  document.addEventListener("copy", (event) => {
+    const target = clipboardTarget(event);
+    const clip = selectedClip?.clip;
+    if (!target || !host.contains(target) || !canMix(clip) || !event.clipboardData ||
+        window.getSelection()?.isCollapsed === false) return;
+    const { media, mix, clipDuration } = clip.event;
+    event.clipboardData.setData(audioClipboardType, JSON.stringify({
+      category: clip.type, assetId: media.id, duration: clipDuration ?? clip.end - clip.at, mix,
+    }));
+    event.preventDefault();
+  });
+
+  document.addEventListener("paste", (event) => {
+    if (!clipboardTarget(event)) return;
+    const payload = event.clipboardData?.getData(audioClipboardType);
+    if (!payload) return;
+    let clip;
+    try { clip = JSON.parse(payload); } catch { return; }
+    if (!audioTypes.has(clip?.category)) return;
+    event.preventDefault();
+    emit("audio-paste", { ...clip, at: position });
+  });
+
   surface.addEventListener("dblclick", (event) => {
     const button = event.target.closest("[data-fullscreen-clip]");
     if (button) openClipSettings(clipControls.get(button), button);
@@ -766,6 +811,6 @@
     drawRuler();
     if (currentModel && trackWidth !== before && !resize && !moving) update(currentModel);
   }).observe(scroll);
-  window.MujianTimeline = { update, setTime, eventSeekTime, seek };
+  window.MujianTimeline = { update, setTime, eventSeekTime, seek, selectPlacement };
 })();
 

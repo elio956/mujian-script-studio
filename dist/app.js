@@ -224,6 +224,7 @@
   let animation = 0;
   let playbackStart = 0;
   let playbackGeneration = 0;
+  let draggingProgress;
   let gutterMirror;
   let gutterWidth = 0;
   let gutterEntryLine;
@@ -1539,7 +1540,7 @@
   function drawChat(follow, typing) {
     const limit = timeline.events.findIndex((event) => event.at > time);
     const count = limit < 0 ? timeline.events.length : limit;
-    progress.value = String(time);
+    if (draggingProgress === undefined) progress.value = String(time);
     progress.setAttribute("aria-valuetext", clock(time));
     const percent = timeline.duration ? (time / timeline.duration) * 100 : 0;
     progress.style.setProperty("--progress", `${percent}%`);
@@ -2048,6 +2049,15 @@
 
   document.addEventListener("mujian:asset-drop", ({ detail }) => {
     if (detail) addTimelineAsset(detail.category, detail.id, detail.at);
+  });
+
+  document.addEventListener("mujian:audio-paste", ({ detail }) => {
+    if (videoExport || !detail || !AUDIO_FILTERS.has(detail.category) || !Number.isFinite(detail.at)) return;
+    if (!placementAsset(detail.category, detail.assetId, timeline.assets)) return;
+    const placement = placementStore.create({ ...detail, at: placementTime(detail.at) });
+    if (!placement) return;
+    savePlacements([...draft.placements, placement], placement.at);
+    window.MujianTimeline.selectPlacement(placement.id);
   });
 
   document.addEventListener("mujian:fullscreen-picture", ({ detail }) => {
@@ -3184,6 +3194,17 @@
     if (wasRunning && time < timeline.duration - 0.03) toggle();
     queueSave();
   });
+  progress.addEventListener("pointerdown", (event) => {
+    if (event.button === 0) draggingProgress = event.pointerId;
+  });
+  function finishProgressDrag(event) {
+    if (event.pointerId !== draggingProgress) return;
+    draggingProgress = undefined;
+    if (running) progress.value = String(time);
+  }
+  window.addEventListener("pointerup", finishProgressDrag);
+  window.addEventListener("pointercancel", finishProgressDrag);
+  window.addEventListener("blur", () => { draggingProgress = undefined; });
   progress.addEventListener("input", () => {
     manualEmoji = undefined;
     if (mediaViewer.isManual) mediaViewer.close();
