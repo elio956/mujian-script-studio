@@ -5,6 +5,7 @@
   const progress = document.getElementById("preview-progress");
   const play = document.getElementById("play-preview");
   const clipAudioButton = document.getElementById("clip-audio-settings");
+  const deleteAudioButton = document.getElementById("delete-audio-clip");
   const fullscreenButton = document.getElementById("fullscreen-picture-settings");
   if (!host || !progress) return;
 
@@ -634,6 +635,7 @@
     selectedClip?.button.removeAttribute("aria-current");
     selectedClip = selected;
     if (clipAudioButton) clipAudioButton.disabled = !canMix(selected?.clip);
+    if (deleteAudioButton) deleteAudioButton.disabled = !canMix(selected?.clip);
     if (fullscreenButton) fullscreenButton.hidden = selected?.clip.type !== "fullscreen";
     selected?.button.setAttribute("aria-current", "true");
   }
@@ -653,6 +655,7 @@
   }
 
   clipAudioButton?.addEventListener("click", () => openClipSettings(selectedClip, clipAudioButton));
+  deleteAudioButton?.addEventListener("click", () => removeClip(selectedClip));
   fullscreenButton?.addEventListener("click", () => openClipSettings(selectedClip, fullscreenButton));
   function clipboardTarget(event) {
     const target = event.target instanceof Element ? event.target : document.activeElement;
@@ -708,7 +711,7 @@
     menuPlacement = item;
     editClip.hidden = !hasSettings;
     editClip.textContent = hasAudio ? "片段音量" : "画面设置";
-    removePlacement.hidden = !item.clip.placementId;
+    removePlacement.hidden = !item.clip.placementId && !hasAudio;
     placementMenu.hidden = false;
     const hostBounds = host.getBoundingClientRect();
     const targetBounds = target.getBoundingClientRect();
@@ -724,10 +727,14 @@
     openClipSettings(item, item?.button);
   });
   removePlacement.addEventListener("click", () => {
-    const placementId = menuPlacement?.clip.placementId;
+    const item = menuPlacement;
     closePlacementMenu();
-    if (placementId) emit("asset-remove", { placementId });
+    removeClip(item);
   });
+  function removeClip(item) {
+    const clip = item?.clip;
+    if (clip?.placementId || canMix(clip)) emit("asset-remove", { placementId: clip.placementId, line: clip.line });
+  }
   placementMenu.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
     event.preventDefault();

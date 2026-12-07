@@ -178,11 +178,13 @@
 :root[data-theme="dark"] .asset-tile:focus-visible .asset-visual {
   border-color: #78996c;
 }
-:root[data-theme="dark"] .asset-audition {
+:root[data-theme="dark"] :is(.asset-audition, .asset-audio-delete) {
   border-color: #58745c;
   background: var(--inset);
   color: #c9e1c4;
 }
+:root[data-theme="dark"] .asset-audio-delete { color: #e9aba1; }
+:root[data-theme="dark"] .asset-audio-delete:hover { background: #573934; }
 :root[data-theme="dark"] .asset-audition:hover,
 :root[data-theme="dark"] .asset-audition[aria-pressed="true"] { background: var(--selected); }
 

@@ -8,14 +8,22 @@
   const toggle = document.getElementById("phone-emoji-toggle");
   const panel = document.getElementById("phone-emoji-panel");
   const scroll = panel.querySelector(".phone-emoji-scroll");
-  const grid = document.getElementById("phone-emoji-grid");
+  const heading = document.getElementById("phone-emoji-heading");
+  const addSticker = document.getElementById("phone-add-sticker");
+  const tabs = [...panel.querySelectorAll("button[data-emoji-tab]")];
   const remove = document.getElementById("phone-emoji-delete");
   const send = document.getElementById("phone-emoji-send");
   const screen = panel.closest(".phone-screen");
-  const tiles = new Map();
-  let catalog = [];
+  const stickerPreview = document.getElementById("phone-sticker-preview-grid");
+  const catalogs = {
+    expressions: { grid: document.getElementById("phone-emoji-grid"), items: [], tiles: new Map() },
+    stickers: { grid: document.getElementById("phone-sticker-grid"), items: [], tiles: new Map(), addTile: addSticker },
+    playback: { grid: stickerPreview, items: [], tiles: new Map(), addTile: stickerPreview.firstElementChild },
+  };
+  let previewedSticker;
   let selected;
   let lastPhase;
+  let lastCatalog;
   let lastTarget;
   let lastProgress;
   let lastCanSend;
@@ -88,25 +96,55 @@
     return parts.map(part => part.emoji ? visual(part.emoji, "chat-inline-emoji") : document.createTextNode(part.text));
   }
 
-  function catalogTiles(list, more) {
-    const next = [...list, ...more];
-    if (next.length === catalog.length && next.every((item, index) => {
-      const current = catalog[index];
+  function updateTiles(tab, items) {
+    const catalog = catalogs[tab];
+    if (items.length === catalog.items.length && items.every((item, index) => {
+      const current = catalog.items[index];
       return item.id === current.id && item.name === current.name && item.src === current.src;
     })) return;
-    catalog = next;
-    selected = undefined;
-    lastPhase = undefined;
-    lastTarget = undefined;
-    tiles.clear();
-    const fragment = window.MujianWeChatOnline.renderEmojiTiles(catalog);
+    catalog.items = items;
+    if (lastCatalog === tab) lastTarget = undefined;
+    catalog.tiles.clear();
+    const fragment = window.MujianWeChatOnline.renderEmojiTiles(items);
     const buttons = fragment.querySelectorAll("[data-emoji-choice]");
-    catalog.forEach((item, index) => tiles.set(item.id, { tile: buttons[index], item }));
-    grid.replaceChildren(fragment);
+    items.forEach((item, index) => catalog.tiles.set(item.id, { tile: buttons[index], item }));
+    if (catalog.addTile) catalog.grid.replaceChildren(catalog.addTile, fragment);
+    else catalog.grid.replaceChildren(fragment);
+    return true;
   }
 
-  function draw({ emojiPhase = "", emojiProgress = 0, emoji, canSend = false } = {}) {
-    if (emojiPhase !== lastPhase || emojiProgress !== lastProgress) {
+  function catalogTiles(list, more) {
+    updateTiles("expressions", [...list, ...more]);
+  }
+
+  function stickerTiles(images) {
+    const changed = updateTiles("stickers", images.map(({ id, name, src, data }) => ({ id, name, src: src || data, loading: "lazy" })));
+    if (changed) previewedSticker = undefined;
+    return changed;
+  }
+
+  function sampleStickers(sticker) {
+    if (!sticker || previewedSticker === sticker) return;
+    previewedSticker = sticker;
+    const others = catalogs.stickers.items.filter((item) => item.id !== sticker.id);
+    // Sample per script line so seeking and exporting agree with normal playback.
+    let random = sticker.line;
+    for (const character of sticker.id) random = Math.imul(random ^ character.charCodeAt(0), 16777619);
+    const count = Math.min(18, others.length);
+    for (let index = 0; index < count; index++) {
+      random = (Math.imul(random, 1664525) + 1013904223) >>> 0;
+      const chosen = index + random % (others.length - index);
+      [others[index], others[chosen]] = [others[chosen], others[index]];
+    }
+    updateTiles("playback", [sticker, ...others.slice(0, count)]);
+  }
+
+  function draw({ emojiPhase = "", emojiProgress = 0, emojiTab = "expressions", emoji, canSend = false } = {}) {
+    const view = emojiTab === "stickers" && emojiPhase !== "manual" ? "playback" : emojiTab;
+    if (view === "playback") sampleStickers(emoji);
+    const phaseChanged = emojiPhase !== lastPhase;
+    const tabChanged = view !== lastCatalog;
+    if (phaseChanged || emojiProgress !== lastProgress) {
       if (emojiPhase) screen.dataset.emojiPhase = emojiPhase;
       else delete screen.dataset.emojiPhase;
       screen.style.setProperty("--emoji-panel-progress", emojiProgress.toFixed(3));
@@ -115,13 +153,19 @@
       panel.inert = emojiPhase !== "manual";
       toggle.setAttribute("aria-expanded", String(Boolean(open)));
       toggle.setAttribute("aria-label", open ? "关闭表情面板" : "打开表情面板");
-      if (emojiPhase === "opening" || emojiPhase === "manual" && lastPhase !== "manual") scroll.scrollTop = 0;
     }
-    if (emoji?.id !== lastTarget || emojiPhase !== lastPhase) {
+    if (tabChanged) {
+      for (const tab of tabs) tab.setAttribute("aria-pressed", String(tab.dataset.emojiTab === emojiTab));
+      for (const [name, catalog] of Object.entries(catalogs)) catalog.grid.hidden = name !== view;
+      heading.textContent = emojiTab === "stickers" ? "表情包" : "所有表情";
+      send.parentElement.hidden = emojiTab === "stickers";
+    }
+    if (tabChanged || phaseChanged && (emojiPhase === "opening" || emojiPhase === "manual")) scroll.scrollTop = 0;
+    if (emoji?.id !== lastTarget || phaseChanged || tabChanged) {
       if (selected) delete selected.dataset.emojiSelected;
-      const target = tiles.get(emoji?.id)?.tile;
+      const target = catalogs[view].tiles.get(emoji?.id)?.tile;
       const browsing = ["browsing", "selecting", "ready", "sending", "settled"].includes(emojiPhase);
-      if (target && browsing) {
+      if (target && browsing && view === "expressions") {
         // Align to the selected row inside the sheet without moving the workbench viewport.
         const area = scroll.getBoundingClientRect();
         const bounds = target.getBoundingClientRect();
@@ -135,17 +179,24 @@
       remove.disabled = !canSend;
     }
     lastPhase = emojiPhase;
+    lastCatalog = view;
     lastTarget = emoji?.id;
     lastProgress = emojiProgress;
     lastCanSend = canSend;
   }
 
-  function connect({ onToggle, onSelect, onDelete, onSend, onDismiss }) {
+  function connect({ onToggle, onTab, onSelect, onAddSticker, onDelete, onSend, onDismiss }) {
     toggle.addEventListener("click", onToggle);
-    grid.addEventListener("click", event => {
-      const button = event.target.closest("[data-emoji-choice]");
-      if (button) onSelect(tiles.get(button.dataset.emojiChoice).item);
-    });
+    for (const tab of tabs) tab.addEventListener("click", () => onTab(tab.dataset.emojiTab));
+    for (const tab of ["expressions", "stickers"]) {
+      const catalog = catalogs[tab];
+      catalog.grid.addEventListener("click", (event) => {
+        const button = event.target.closest("[data-emoji-choice]");
+        const choice = catalog.tiles.get(button?.dataset.emojiChoice);
+        if (choice) onSelect(choice.item, tab);
+      });
+    }
+    addSticker.addEventListener("click", onAddSticker);
     remove.addEventListener("click", onDelete);
     send.addEventListener("click", onSend);
     screen.addEventListener("keydown", event => {
@@ -153,5 +204,5 @@
     });
   }
 
-  window.MujianEmojiComposer = { assetList, expression, expressionSequence, symbol, split, visual, content, catalogTiles, draw, connect, toggle };
+  window.MujianEmojiComposer = { assetList, expression, expressionSequence, symbol, split, visual, content, catalogTiles, stickerTiles, draw, connect, toggle, scroll };
 })();

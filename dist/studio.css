@@ -308,6 +308,8 @@ button.line-number[aria-current="location"] {
   padding: 4px 6px;
 }
 .asset-item:has(.asset-audition) .asset-tile { padding-right: 43px; }
+.asset-item:has(.asset-audio-delete) .asset-tile { padding-right: 67px; }
+.asset-item:has(.asset-audio-delete) .asset-audition { right: 28px; }
 .asset-item .asset-tile:hover { background: #e4edda; }
 .asset-item .asset-visual {
   width: 26px;
@@ -326,7 +328,8 @@ button.line-number[aria-current="location"] {
   line-height: 1.26;
   overflow-wrap: anywhere;
 }
-.asset-audition {
+.asset-audition,
+.asset-audio-delete {
   position: absolute;
   right: 4px;
   top: 50%;
@@ -344,6 +347,13 @@ button.line-number[aria-current="location"] {
   font-size: .72rem;
 }
 .asset-audition:hover, .asset-audition[aria-pressed="true"] { background: #dbeacd; }
+.asset-audio-delete {
+  width: 21px;
+  color: #8f423d;
+  font-size: 1rem;
+  line-height: 1;
+}
+.asset-audio-delete:hover { background: #f4e2dd; }
 .chat-video {
   display: block;
   width: min(100%, 146px);

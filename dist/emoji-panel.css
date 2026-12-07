@@ -46,7 +46,18 @@
   border-radius: clamp(3px, 1.3cqi, 6px);
 }
 
-.phone-screen .phone-emoji-tab-current { background: var(--phone-field); }
+.phone-screen button.phone-emoji-tab {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+
+.phone-screen .phone-emoji-tab[aria-pressed="true"] { background: var(--phone-field); }
+.phone-screen[data-emoji-phase="switching"] .phone-emoji-tab[data-emoji-tab="stickers"] {
+  background: var(--emoji-press);
+  transform: scale(.9);
+}
 
 .phone-screen .phone-emoji-tab-icon {
   display: block;
@@ -130,6 +141,25 @@
   pointer-events: none;
 }
 
+.phone-screen .phone-sticker-grid {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: clamp(3px, 1.25cqi, 6px);
+}
+
+.phone-screen .phone-sticker-grid button { aspect-ratio: 1; }
+.phone-screen .phone-sticker-grid .phone-emoji-image { inline-size: 85%; }
+.phone-screen .phone-sticker-grid .phone-sticker-add {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  aspect-ratio: 1;
+  border: 1px dashed var(--phone-scroll);
+  border-radius: clamp(3px, 1.7cqi, 8px);
+  color: var(--phone-muted);
+  margin: 7%;
+  font-size: clamp(15px, 8cqi, 30px);
+}
+
 .phone-screen .phone-emoji-actions {
   display: flex;
   justify-content: flex-end;
@@ -153,6 +183,7 @@
 .phone-screen #phone-emoji-send:not(:disabled) { background: var(--emoji-send); color: #fff; }
 .phone-screen[data-emoji-phase="sending"] #phone-emoji-send { filter: brightness(.82); transform: scale(.94); }
 .phone-screen[data-emoji-phase="toggling"] #phone-emoji-toggle { background: var(--phone-chip); color: var(--phone-highlight); transform: scale(.88); }
+.phone-screen .phone-emoji-tab:focus-visible,
 .phone-screen .phone-emoji-grid button:focus-visible,
 .phone-screen .phone-emoji-actions button:focus-visible { outline: 2px solid var(--phone-highlight); outline-offset: -2px; }
 

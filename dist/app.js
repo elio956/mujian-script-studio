@@ -92,6 +92,7 @@
   const DEFAULT_TYPING_SPEED = 1.5;
   const EMOJI_TOGGLE_TIME = 0.16;
   const EMOJI_OPEN_TIME = 0.24;
+  const EMOJI_TAB_TIME = 0.22;
   const EMOJI_BROWSE_TIME = 0.33;
   const EMOJI_SELECT_TIME = 0.18;
   const IDLE_TYPING = { phase: "", progress: 0, text: "", candidate: "", key: "" };
@@ -151,7 +152,7 @@
   const exportVideoStatus = get("video-export-status");
 
   let draft = {
-    title: DEFAULT_TITLE, script: DEFAULT_SCRIPT, images: [], media: [], placements: [],
+    title: DEFAULT_TITLE, script: DEFAULT_SCRIPT, images: [], media: [], placements: [], hiddenStockAudio: new Set(),
     imageLibrary: { order: [], stock: new Map() }, pictureZooms: new Map(), audioLevels: { ...DEFAULT_AUDIO_LEVELS },
     stickerLibrary: { order: [], stock: new Map() }, avatarLibrary: { order: [], stock: new Map() }, stickerSizes: new Map(),
     wallpaper: { selected: "default", assets: [], library: { order: [], stock: new Map() } },
@@ -467,7 +468,9 @@
     const pictureZooms = readPictureZooms(raw.pictureZooms, raw.script);
     const audioLevels = readAudioLevels(raw.audioLevels);
     const placements = placementStore.read(raw.placements);
-    return { title: raw.title, script: raw.script, images, imageLibrary, stickerLibrary, avatarLibrary, media, wallpaper, avatars, phoneTheme, typingSpeed, clipHolds, clipMixes, pictureZooms, stickerSizes, audioLevels, placements };
+    const hiddenStockAudio = new Set((Array.isArray(raw.hiddenStockAudio) ? raw.hiddenStockAudio : [])
+      .filter((id) => AUDIO_FILTERS.has(STOCK_MEDIA.get(id)?.category)));
+    return { title: raw.title, script: raw.script, images, imageLibrary, stickerLibrary, avatarLibrary, media, wallpaper, avatars, phoneTheme, typingSpeed, clipHolds, clipMixes, pictureZooms, stickerSizes, audioLevels, placements, hiddenStockAudio };
   }
 
   function snapshot(source = draft) {
@@ -488,7 +491,8 @@
     };
     const pictureZooms = Array.from(source.pictureZooms, ([line, zoom]) => ({ line, ...zoom }));
     const stickerSizes = Array.from(source.stickerSizes, ([line, size]) => ({ line, ...size }));
-    return { version: 2, title, script, images, imageLibrary, stickerLibrary, avatarLibrary, media, wallpaper, avatars, phoneTheme, typingSpeed, clipHolds, clipMixes, pictureZooms, stickerSizes, audioLevels, placements };
+    const hiddenStockAudio = [...source.hiddenStockAudio];
+    return { version: 2, title, script, images, imageLibrary, stickerLibrary, avatarLibrary, media, wallpaper, avatars, phoneTheme, typingSpeed, clipHolds, clipMixes, pictureZooms, stickerSizes, audioLevels, placements, hiddenStockAudio };
   }
 
   function openMediaDatabase() {
@@ -716,7 +720,7 @@
     return { inputAt, sendAt, steps, speed };
   }
 
-  function prepareEmojiComposition(parts, start, keyboardOpen) {
+  function prepareEmojiComposition(parts, start, keyboardOpen, stickerPack) {
     const stages = [];
     let point = start;
     let prefix = "";
@@ -727,17 +731,27 @@
       stages.push({ kind, start: point, end, text: prefix, ...details });
       point = end;
     }
+    function openEmoji() {
+      if (sheet === "emoji") return;
+      stage("emoji-toggle", EMOJI_TOGGLE_TIME, { fromKeyboard: sheet === "keyboard" });
+      stage("emoji-opening", EMOJI_OPEN_TIME);
+      sheet = "emoji";
+    }
+    if (stickerPack) {
+      openEmoji();
+      stage("emoji-switching", EMOJI_TAB_TIME);
+      const choice = { emoji: stickerPack, emojiTab: "stickers" };
+      stage("emoji-browsing", EMOJI_BROWSE_TIME, choice);
+      stage("emoji-selecting", EMOJI_SELECT_TIME, choice);
+      return { stages, end: point, sheet, emojiTab: "stickers", lastEmoji: stickerPack };
+    }
     for (const part of parts) {
       if (part.emoji) {
-        if (sheet !== "emoji") {
-          stage("emoji-toggle", EMOJI_TOGGLE_TIME, { fromKeyboard: sheet === "keyboard" });
-          stage("emoji-opening", EMOJI_OPEN_TIME);
-        }
+        openEmoji();
         stage("emoji-browsing", EMOJI_BROWSE_TIME, { emoji: part.emoji });
         const before = prefix;
         prefix += part.text;
         stage("emoji-selecting", EMOJI_SELECT_TIME, { emoji: part.emoji, before });
-        sheet = "emoji";
         lastEmoji = part.emoji;
       } else {
         const typing = prepareTyping(part.text, point, sheet === "keyboard");
@@ -808,16 +822,16 @@
         continue;
       }
 
-      if (isOwn(speaker) && (type === "message" || event.recipient || event.emojiParts)) {
+      if (isOwn(speaker) && (type === "message" || event.recipient || event.emojiParts || event.stickerPack)) {
         const keyboardOpen = previousMessage && previousMessage.recipient === event.recipient &&
           (previousMessage.typing || previousMessage.emojiComposition?.sheet === "keyboard");
         if (keyboardOpen) previousMessage.keepKeyboard = true;
         event.typingStart = next;
         let sendAt;
-        if (event.emojiParts) {
-          event.emojiComposition = prepareEmojiComposition(event.emojiParts, next, keyboardOpen);
-          sendAt = event.emojiComposition.stages.at(-1).start;
+        if (event.emojiParts || event.stickerPack) {
+          event.emojiComposition = prepareEmojiComposition(event.emojiParts, next, keyboardOpen, event.stickerPack);
           event.at = event.emojiComposition.end;
+          sendAt = event.stickerPack ? event.at : event.emojiComposition.stages.at(-1).start;
         } else {
           event.typing = prepareTyping(text, next, keyboardOpen);
           sendAt = event.typing.sendAt;
@@ -992,6 +1006,11 @@
         for (const { emoji } of parts) if (emoji && !emojiLookup.has(emoji.id)) extraEmoji.set(emoji.id, emoji);
       }
       if (appearance) event.appearance = appearance;
+      if (appearance === "sticker") {
+        const asset = assets.get(text);
+        const src = asset?.src || asset?.data;
+        if (src) event.stickerPack = { id: asset.id, name: asset.name, src, line: lineNumber };
+      }
       events.push(event);
       steps.push(event);
       lineEvents.set(lineNumber, event);
@@ -1445,7 +1464,7 @@
     if (pending?.emojiComposition && time >= pending.typingStart) {
       const stages = pending.emojiComposition.stages;
       const stage = stages[typingStepIndex(stages, time)];
-      const { kind, start, end, text, emoji, before } = stage;
+      const { kind, start, end, text, emoji, emojiTab, before } = stage;
       const ratio = (time - start) / (end - start);
       const base = { ...IDLE_TYPING, text: before !== undefined && ratio < 0.42 ? before : text };
       if (kind === "keyboard-opening") return { ...base, phase: "opening", progress: ratio };
@@ -1454,7 +1473,7 @@
         return { ...base, phase: kind === "keyboard-sending" ? "sending" : "typing", progress: 1 };
       }
       const emojiPhase = kind === "emoji-toggle" ? "toggling" : kind.slice("emoji-".length);
-      return { ...base, emojiPhase, emoji, canSend: Boolean(base.text),
+      return { ...base, emojiPhase, emoji, emojiTab, canSend: Boolean(base.text),
         emojiProgress: emojiPhase === "toggling" ? 0 : emojiPhase === "opening" ? ratio : 1,
         ...(stage.fromKeyboard ? { phase: "typing", progress: 1 - ratio } : {}),
       };
@@ -1464,7 +1483,8 @@
       if (closing < 1) {
         const remaining = 1 - Math.max(0, closing);
         return sent.emojiComposition.sheet === "emoji"
-          ? { ...IDLE_TYPING, emojiPhase: "settled", emojiProgress: remaining, emoji: sent.emojiComposition.lastEmoji }
+          ? { ...IDLE_TYPING, emojiPhase: "settled", emojiProgress: remaining, emoji: sent.emojiComposition.lastEmoji,
+            emojiTab: sent.emojiComposition.emojiTab }
           : { ...IDLE_TYPING, phase: "settled", progress: remaining };
       }
     }
@@ -1473,8 +1493,10 @@
 
   function typingState(pending, sent) {
     if (manualEmoji) {
-      return { ...IDLE_TYPING, emojiPhase: "manual", emojiProgress: 1, emoji: manualEmoji.at(-1),
-        canSend: manualEmoji.length > 0, text: manualEmoji.map(emojiComposer.symbol).join("") };
+      const { tab } = manualEmoji;
+      const items = tab === "expressions" ? manualEmoji.items : [];
+      return { ...IDLE_TYPING, emojiPhase: "manual", emojiProgress: 1, emojiTab: tab, emoji: items.at(-1),
+        canSend: items.length > 0, text: items.map(emojiComposer.symbol).join("") };
     }
     if (sent?.keepKeyboard && time < pending.typingStart) {
       return { ...IDLE_TYPING, phase: "settled", progress: 1 };
@@ -2087,9 +2109,22 @@
   });
 
   document.addEventListener("mujian:asset-remove", ({ detail }) => {
-    if (videoExport) return;
-    const remaining = draft.placements.filter((item) => item.id !== detail?.placementId);
-    if (remaining.length !== draft.placements.length) savePlacements(remaining);
+    if (videoExport || !detail) return;
+    if (detail.placementId) {
+      const remaining = draft.placements.filter((item) => item.id !== detail.placementId);
+      if (remaining.length !== draft.placements.length) savePlacements(remaining);
+      return;
+    }
+    const clip = mixableClip(detail);
+    if (!clip || !window.confirm(`删除「${clip.media.name}」片段？这会删除剧本第 ${clip.line} 行的音频指令。`)) return;
+    const source = editor.value;
+    const lines = source.split("\n");
+    const index = clip.line - 1;
+    const start = lines.slice(0, index).reduce((offset, line) => offset + line.length + 1, 0);
+    const end = start + lines[index].length;
+    editor.setRangeText("", end === source.length ? Math.max(0, start - 1) : start, Math.min(end + 1, source.length), "preserve");
+    input(editor.value, true, { source, completePrefix: index });
+    flush();
   });
 
   document.addEventListener("mujian:clip-resize", ({ detail }) => {
@@ -2394,6 +2429,37 @@
     avatarLibraryView?.setSelected(resolvedAvatar(current));
   }
 
+  async function deleteAudioAsset(asset, button) {
+    if (videoExport || button.disabled) return;
+    const { id, category, name } = asset;
+    if (STOCK_MEDIA.has(id)) {
+      stopAudition();
+      draft.hiddenStockAudio.add(id);
+      drawGallery();
+      queueSave();
+      flush();
+      return;
+    }
+    if (!window.confirm(`删除「${name}」？音频会从私有素材库删除，引用它的剧本和存档将缺少这段音频。`)) return;
+    button.disabled = true;
+    try {
+      await mediaStorage.remove(category, id);
+    } catch (error) {
+      button.disabled = false;
+      announcement = error.message;
+      setWarning();
+      return;
+    }
+    stopAudition();
+    const cached = userMedia.get(id);
+    if (cached) URL.revokeObjectURL(cached.src);
+    userMedia.delete(id);
+    draft.media = draft.media.filter((assetId) => assetId !== id);
+    announcement = "";
+    savePlacements(draft.placements.filter((item) => item.category !== category || item.assetId !== id));
+    drawGallery();
+  }
+
   function mediaAssetCard(asset) {
     const { category, id, name } = asset;
     const group = MEDIA_GROUPS[category];
@@ -2411,6 +2477,14 @@
     preview.setAttribute("aria-pressed", "false");
     preview.addEventListener("click", () => auditionMedia(asset, preview));
     entry.append(tile, preview);
+    if (AUDIO_FILTERS.has(category)) {
+      const remove = node("button", "asset-audio-delete", "×");
+      remove.type = "button";
+      remove.title = `从素材库删除${name}`;
+      remove.setAttribute("aria-label", remove.title);
+      remove.addEventListener("click", () => deleteAudioAsset(asset, remove));
+      entry.append(remove);
+    }
     return entry;
   }
 
@@ -2537,6 +2611,7 @@
   }
 
   function drawGallery() {
+    if (emojiComposer.stickerTiles(galleryPictures("stickers"))) emojiComposer.draw(renderedTyping);
     gallery.dataset.category = assetTab;
     const choosingAvatars = assetTab === "avatars";
     const stickerCategory = assetTab === "emoji" || assetTab === "stickers";
@@ -2579,7 +2654,7 @@
       return;
     }
     const items = document.createDocumentFragment();
-    const stock = [...STOCK_MEDIA.values()].filter((item) => item.category === assetTab);
+    const stock = [...STOCK_MEDIA.values()].filter((item) => item.category === assetTab && !draft.hiddenStockAudio.has(item.id));
     const customMedia = draft.media.map((id) => userMedia.get(id)).filter(Boolean);
     if (assetTab === "emoji") {
       for (const { id, name, src } of timeline.emojiList) {
@@ -3222,35 +3297,57 @@
     return true;
   }
 
+  function sendManualMessage(message, keepPicker = false) {
+    const text = editor.value;
+    const line = `${text && !text.endsWith("\n") ? "\n" : ""}我：${message}`;
+    if (text.length + line.length > MAX_SCRIPT) {
+      announcement = "剧本已达到最大长度。";
+      setWarning();
+      return;
+    }
+    const picker = keepPicker ? manualEmoji : undefined;
+    const pickerScroll = emojiComposer.scroll.scrollTop;
+    editor.setRangeText(line, text.length, text.length, "end");
+    input();
+    if (picker) {
+      manualEmoji = picker;
+      draw(false);
+      emojiComposer.scroll.scrollTop = pickerScroll;
+    } else {
+      emojiComposer.toggle.focus({ preventScroll: true });
+    }
+  }
+
   emojiComposer.connect({
     onToggle() {
       if (dismissManualEmoji() || running || renderedTyping.phase || renderedTyping.emojiPhase) return;
-      manualEmoji = [];
+      manualEmoji = { tab: "expressions", items: [] };
       draw(false);
     },
-    onSelect(item) {
-      if (!manualEmoji || manualEmoji.length >= 24) return;
-      manualEmoji.push(item);
+    onTab(tab) {
+      if (!manualEmoji || tab === manualEmoji.tab) return;
+      manualEmoji.tab = tab;
       draw(false);
+    },
+    onSelect(item, tab) {
+      if (manualEmoji?.tab !== tab) return;
+      if (tab === "stickers") {
+        sendManualMessage(`\n[表情包] ${item.id}`, true);
+      } else if (manualEmoji.items.length < 24) {
+        manualEmoji.items.push(item);
+        draw(false);
+      }
+    },
+    onAddSticker() {
+      if (manualEmoji?.tab === "stickers") openMaterialPicker("stickers");
     },
     onDelete() {
-      if (!manualEmoji?.length) return;
-      manualEmoji.pop();
+      if (manualEmoji?.tab !== "expressions" || !manualEmoji.items.length) return;
+      manualEmoji.items.pop();
       draw(false);
     },
     onSend() {
-      if (!manualEmoji?.length) return;
-      const symbols = renderedTyping.text;
-      const text = editor.value;
-      const line = `${text && !text.endsWith("\n") ? "\n" : ""}我：${symbols}`;
-      if (text.length + line.length > MAX_SCRIPT) {
-        announcement = "剧本已达到最大长度。";
-        setWarning();
-        return;
-      }
-      editor.setRangeText(line, text.length, text.length, "end");
-      input();
-      emojiComposer.toggle.focus({ preventScroll: true });
+      if (manualEmoji?.tab === "expressions" && manualEmoji.items.length) sendManualMessage(renderedTyping.text);
     },
     onDismiss: dismissManualEmoji,
   });
