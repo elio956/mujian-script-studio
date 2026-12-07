@@ -156,7 +156,7 @@
     stickerLibrary: { order: [], stock: new Map() }, avatarLibrary: { order: [], stock: new Map() }, stickerSizes: new Map(),
     wallpaper: { selected: "default", assets: [], library: { order: [], stock: new Map() } },
     avatars: new Map(), phoneTheme: "day",
-    typingSpeed: DEFAULT_TYPING_SPEED, clipHolds: new Map(),
+    typingSpeed: DEFAULT_TYPING_SPEED, clipHolds: new Map(), clipMixes: new Map(),
   };
   let avatarLibraryView;
   let database;
@@ -192,6 +192,8 @@
     },
   });
   const audioMixer = window.MujianAudioMixer.create(get("timeline-title"), { onChange: setAudioLevel });
+  const clipAudioEditor = window.MujianAudioMixer.createClipEditor(get("clip-audio-dialog"));
+  const { readClipMix, clipGain } = window.MujianAudioMixer;
   let videoExport;
   let activeView;
   let dismissedView;
@@ -419,6 +421,21 @@
     return holds;
   }
 
+  function readClipMixes(raw, script) {
+    const mixes = new Map();
+    if (!Array.isArray(raw)) return mixes;
+    const lineCount = Math.min(MAX_LINES, script.split(/\r\n|\r|\n/).length);
+    for (const entry of raw.slice(0, MAX_LINES)) {
+      const { line, type, assetId, mix } = entry ?? {};
+      if (!Number.isInteger(line) || line < 1 || line > lineCount || mixes.has(line) ||
+          !AUDIO_FILTERS.has(type) || typeof assetId !== "string" ||
+          !(STOCK_MEDIA.has(assetId) || USER_MEDIA_ID.test(assetId))) continue;
+      const settings = readClipMix(mix);
+      if (settings) mixes.set(line, { type, assetId, mix: settings });
+    }
+    return mixes;
+  }
+
   function readDraft(raw, portable = false) {
     if ((raw?.version !== 1 && raw?.version !== 2) || typeof raw.title !== "string" || raw.title.length > 120 ||
         typeof raw.script !== "string" || raw.script.length > MAX_SCRIPT) {
@@ -436,13 +453,14 @@
     const phoneTheme = raw.phoneTheme === "night" ? "night" : "day";
     const typingSpeed = validTypingSpeed(raw.typingSpeed);
     const clipHolds = readClipHolds(raw.clipHolds, raw.script);
+    const clipMixes = readClipMixes(raw.clipMixes, raw.script);
     const imageLibrary = readImageLibrary(raw.imageLibrary, images.filter((image) => !image.kind));
     const stickerLibrary = readImageLibrary(raw.stickerLibrary, images.filter((image) => image.kind === "sticker"), STOCK_STICKERS);
     const stickerSizes = readStickerSizes(raw.stickerSizes, raw.script);
     const pictureZooms = readPictureZooms(raw.pictureZooms, raw.script);
     const audioLevels = readAudioLevels(raw.audioLevels);
     const placements = placementStore.read(raw.placements);
-    return { title: raw.title, script: raw.script, images, imageLibrary, stickerLibrary, avatarLibrary, media, wallpaper, avatars, phoneTheme, typingSpeed, clipHolds, pictureZooms, stickerSizes, audioLevels, placements };
+    return { title: raw.title, script: raw.script, images, imageLibrary, stickerLibrary, avatarLibrary, media, wallpaper, avatars, phoneTheme, typingSpeed, clipHolds, clipMixes, pictureZooms, stickerSizes, audioLevels, placements };
   }
 
   function snapshot() {
@@ -452,6 +470,7 @@
     const avatars = Array.from(draft.avatars, ([speaker, value]) => AVATAR_ID.test(value)
       ? { speaker, assetId: value } : { speaker, data: value });
     const clipHolds = Array.from(draft.clipHolds, ([line, hold]) => ({ line, ...hold })).sort((a, b) => a.line - b.line);
+    const clipMixes = Array.from(draft.clipMixes, ([line, settings]) => ({ line, ...settings })).sort((a, b) => a.line - b.line);
     const imageLibrary = serializeImageLibrary(draft.imageLibrary);
     const stickerLibrary = serializeImageLibrary(draft.stickerLibrary);
     const avatarLibrary = serializeImageLibrary(draft.avatarLibrary);
@@ -462,7 +481,7 @@
     };
     const pictureZooms = Array.from(draft.pictureZooms, ([line, zoom]) => ({ line, ...zoom }));
     const stickerSizes = Array.from(draft.stickerSizes, ([line, size]) => ({ line, ...size }));
-    return { version: 2, title, script, images, imageLibrary, stickerLibrary, avatarLibrary, media, wallpaper, avatars, phoneTheme, typingSpeed, clipHolds, pictureZooms, stickerSizes, audioLevels, placements };
+    return { version: 2, title, script, images, imageLibrary, stickerLibrary, avatarLibrary, media, wallpaper, avatars, phoneTheme, typingSpeed, clipHolds, clipMixes, pictureZooms, stickerSizes, audioLevels, placements };
   }
 
   function openMediaDatabase() {
@@ -882,6 +901,7 @@
         placementId: id, type, at, duration, clipDuration: duration,
         speaker: "我", text: assetId, media, trim: { min, max, seconds: duration },
       };
+      if (placement.mix) event.mix = placement.mix;
       if (category === "stickers") event.appearance = "sticker";
       events.push(event);
       end = Math.max(end, at + duration);
@@ -934,6 +954,8 @@
           event.clipHold = Math.max(min, Math.min(max, saved.seconds));
         }
       }
+      const savedMix = draft.clipMixes.get(lineNumber);
+      if (mediaAsset && savedMix?.assetId === text && savedMix.type === type) event.mix = savedMix.mix;
       const isMessage = type === "message" || type === "privateMessage";
       const parts = expression ? [{ text: emojiComposer.symbol(expression), emoji: expression }]
         : isMessage ? emojiComposer.split(text, emojiLookup) : [];
@@ -1606,7 +1628,7 @@
         else desired.delete(event.type);
       } else if (isAudioActive(event)) {
         desired.set(event, event);
-        duck ||= !loop && draft.audioLevels[event.type] > 0;
+        duck ||= !loop && draft.audioLevels[event.type] > 0 && (event.mix?.volume ?? 1) > 0;
       }
     }
     for (const [key, track] of playingAudio) {
@@ -1616,7 +1638,8 @@
     }
     for (const [key, event] of desired) {
       const group = MEDIA_GROUPS[event.type];
-      const gain = draft.audioLevels[event.type] * (group.loop && duck ? 0.48 : 1);
+      const gain = draft.audioLevels[event.type] * (group.loop && duck ? 0.48 : 1) *
+        clipGain(event.mix, time - event.at, event.clipDuration);
       let track = playingAudio.get(key);
       if (!track) {
         const element = node("audio");
@@ -1631,7 +1654,7 @@
         seekMedia(element, time - event.at, event.media.duration, group.loop);
         element.play().catch(() => {});
       } else {
-        track.element.volume = gain;
+        if (track.element.volume !== gain) track.element.volume = gain;
         if (seek) {
           seekMedia(track.element, time - event.at, event.media.duration, group.loop);
           if (track.element.paused && !track.element.ended) track.element.play().catch(() => {});
@@ -1912,6 +1935,7 @@
       editor.value = script;
     }
     draft.clipHolds = remapLineSettings(draft.clipHolds, script, edit);
+    draft.clipMixes = remapLineSettings(draft.clipMixes, script, edit, true);
     draft.pictureZooms = remapLineSettings(draft.pictureZooms, script, edit);
     draft.stickerSizes = remapLineSettings(draft.stickerSizes, script, edit, true);
     draft.script = script;
@@ -1934,6 +1958,38 @@
   function placementTime(at) {
     return Math.min(MAX_LOOP_HOLD, Math.max(0, at));
   }
+
+  function mixableClip({ placementId, line }) {
+    const event = placementId ? timeline?.audioEvents.find((item) => item.placementId === placementId)
+      : timeline?.lineEvents.get(line);
+    if (event?.media && AUDIO_FILTERS.has(event.type) && event.clipDuration > 0) return event;
+  }
+
+  document.addEventListener("mujian:clip-audio", ({ detail }) => {
+    if (!detail || videoExport) return;
+    const event = mixableClip(detail);
+    if (!event) return;
+    const initialDraft = draft;
+    clipAudioEditor.open({
+      label: event.media.name, duration: event.clipDuration, mix: event.mix, trigger: detail.trigger,
+      onSave(mix) {
+        const target = mixableClip(detail);
+        if (!target || videoExport || draft !== initialDraft || target.type !== event.type || target.media.id !== event.media.id) return false;
+        if (target.placementId) {
+          draft.placements = draft.placements.map(item => item.id === target.placementId ? { ...item, mix } : item);
+        } else if (mix) {
+          draft.clipMixes.set(target.line, { type: target.type, assetId: target.media.id, mix });
+        } else {
+          draft.clipMixes.delete(target.line);
+        }
+        target.mix = mix;
+        syncPlayback();
+        queueSave();
+        flush();
+        return true;
+      },
+    });
+  });
 
   document.addEventListener("mujian:asset-drop", ({ detail }) => {
     if (videoExport || !Number.isFinite(detail?.at)) return;
@@ -2841,7 +2897,7 @@
       const alreadyEdited = draft.script !== DEFAULT_SCRIPT || draft.title !== DEFAULT_TITLE || draft.images.length || draft.placements.length ||
         draft.media.length || draft.wallpaper.selected !== "default" || draft.wallpaper.assets.length ||
         draft.wallpaper.library.order.length || draft.wallpaper.library.stock.size || draft.avatars.size ||
-        draft.phoneTheme !== "day" || draft.typingSpeed !== DEFAULT_TYPING_SPEED || draft.clipHolds.size ||
+        draft.phoneTheme !== "day" || draft.typingSpeed !== DEFAULT_TYPING_SPEED || draft.clipHolds.size || draft.clipMixes.size ||
         draft.imageLibrary.order.length || draft.imageLibrary.stock.size || draft.pictureZooms.size ||
         [...AUDIO_FILTERS].some((type) => draft.audioLevels[type] !== DEFAULT_AUDIO_LEVELS[type]);
       if (alreadyEdited && !window.confirm("导入会替换当前剧本，并把导入文件里的素材添加到素材库。继续导入？")) return;

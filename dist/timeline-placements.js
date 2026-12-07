@@ -15,7 +15,12 @@
     if (!knownId || typeof assetId !== "string" || !knownId.test(assetId) ||
         !Number.isFinite(at) || at < 0 || at > maxSeconds ||
         !Number.isFinite(duration) || duration <= 0 || duration > maxSeconds) return null;
-    return { category, assetId, at, duration };
+    const placement = { category, assetId, at, duration };
+    if (value.mix && mediaCategories.has(category) && category !== "video") {
+      const mix = window.MujianAudioMixer.readClipMix(value.mix);
+      if (mix) placement.mix = mix;
+    }
+    return placement;
   }
 
   function read(raw) {

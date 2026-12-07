@@ -7,6 +7,22 @@
     ["sfx", "提示音"],
     ["voice", "角色语音"],
   ];
+  const defaultClipMix = { volume: 1, fadeIn: 0, fadeOut: 0 };
+
+  function readClipMix(raw) {
+    const { volume, fadeIn, fadeOut } = raw ?? {};
+    if (!Number.isFinite(volume) || volume < 0 || volume > 1 ||
+        !Number.isFinite(fadeIn) || fadeIn < 0 || !Number.isFinite(fadeOut) || fadeOut < 0 ||
+        (volume === 1 && fadeIn === 0 && fadeOut === 0)) return undefined;
+    return { volume, fadeIn, fadeOut };
+  }
+
+  function clipGain(mix, offset, duration) {
+    if (!mix) return 1;
+    const fadeIn = mix.fadeIn ? offset / Math.min(mix.fadeIn, duration) : 1;
+    const fadeOut = mix.fadeOut ? (duration - offset) / Math.min(mix.fadeOut, duration) : 1;
+    return mix.volume * Math.max(0, Math.min(1, fadeIn, fadeOut));
+  }
 
   function create(anchor, { onChange }) {
     const details = document.createElement("details");
@@ -80,5 +96,55 @@
     return { setLevels };
   }
 
-  window.MujianAudioMixer = { create };
+  function createClipEditor(dialog) {
+    const form = dialog.querySelector("form");
+    const description = dialog.querySelector("#clip-audio-description");
+    const feedback = dialog.querySelector("#clip-audio-feedback");
+    const volume = form.elements.namedItem("volume");
+    const fadeIn = form.elements.namedItem("fadeIn");
+    const fadeOut = form.elements.namedItem("fadeOut");
+    const level = form.querySelector("output");
+    let editing;
+
+    function showLevel() {
+      level.value = volume.value + "%";
+      volume.setAttribute("aria-valuetext", level.value);
+    }
+
+    volume.addEventListener("input", showLevel);
+    form.querySelector("[data-cancel]").addEventListener("click", () => dialog.close());
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (!editing) return;
+      const mix = readClipMix({
+        volume: volume.valueAsNumber / 100, fadeIn: fadeIn.valueAsNumber, fadeOut: fadeOut.valueAsNumber,
+      });
+      if (editing.onSave(mix)) dialog.close();
+      else feedback.hidden = false;
+    });
+    dialog.addEventListener("close", () => {
+      const trigger = editing?.trigger;
+      editing = undefined;
+      if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+      else document.getElementById("clip-audio-settings")?.focus({ preventScroll: true });
+    });
+
+    function open({ label, duration, mix = defaultClipMix, trigger, onSave }) {
+      if (dialog.open) return;
+      editing = { trigger, onSave };
+      const max = Math.floor(duration * 100 + 0.000001) / 100;
+      description.textContent = label + " · " + duration.toFixed(2) + " 秒";
+      volume.value = Math.round(mix.volume * 100);
+      fadeIn.max = fadeOut.max = String(max);
+      fadeIn.value = Math.min(max, mix.fadeIn).toFixed(2);
+      fadeOut.value = Math.min(max, mix.fadeOut).toFixed(2);
+      feedback.hidden = true;
+      showLevel();
+      dialog.showModal();
+    }
+
+    return { open };
+  }
+
+  window.MujianAudioMixer = { create, createClipEditor, readClipMix, clipGain };
 })();

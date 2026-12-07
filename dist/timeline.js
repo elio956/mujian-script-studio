@@ -4,6 +4,7 @@
   const host = document.getElementById("timeline-tracks");
   const progress = document.getElementById("preview-progress");
   const play = document.getElementById("play-preview");
+  const clipAudioButton = document.getElementById("clip-audio-settings");
   if (!host || !progress) return;
 
   const groups = [
@@ -16,6 +17,7 @@
   ];
   const groupByType = new Map(groups.flatMap(group => group.types.map(type => [type, group.key])));
   const loopTypes = new Set(["bgm", "ambience"]);
+  const audioTypes = new Set(["voice", "sfx", "ambience", "bgm"]);
   const assetDragType = "application/x-mujian-timeline-asset";
   const assetLane = new Map([
     ["images", "visual"], ["stickers", "visual"], ["video", "visual"],
@@ -24,6 +26,7 @@
   const clipRowHeight = 28;
   const markerWidth = 16;
   const placementWidth = 18;
+  const audioClipWidth = 26;
   const playheadSnapDistance = 6;
   const tickSteps = [0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1200, 3600];
 
@@ -68,9 +71,11 @@
   surface.append(overlay);
   scroll.append(surface);
   const placementMenu = element("div", "timeline-placement-menu");
+  const editClipAudio = element("button", "", "片段音量");
+  editClipAudio.type = "button";
   const removePlacement = element("button", "", "删除片段");
   removePlacement.type = "button";
-  placementMenu.append(removePlacement);
+  placementMenu.append(editClipAudio, removePlacement);
   placementMenu.hidden = true;
   host.append(scroll, resizeReadout, placementMenu);
 
@@ -80,7 +85,8 @@
   let trackWidth = 0;
   let labelWidth = 0;
   const resizeHandles = new WeakMap();
-  const placementControls = new WeakMap();
+  const clipControls = new WeakMap();
+  let selectedAudio;
   let resize;
   let resizeClick;
   let moving;
@@ -217,9 +223,19 @@
     return description;
   }
 
+  function canMix(clip) {
+    return clip && audioTypes.has(clip.type) && clip.end > clip.at;
+  }
+
+  function minimumClipWidth(clip) {
+    if (canMix(clip)) return audioClipWidth;
+    if (clip.type === "time") return markerWidth;
+    return clip.placementId ? placementWidth : 0;
+  }
+
   function placeResizeHandle(handle, clip, end, start = clip.at) {
     const edge = end / duration * 100 + "%";
-    const minimum = clip.type === "time" ? markerWidth : clip.placementId ? placementWidth : 0;
+    const minimum = minimumClipWidth(clip);
     handle.style.left = minimum
       ? `min(100%, max(${edge}, calc(${start / duration * 100}% + ${minimum}px)))`
       : edge;
@@ -252,7 +268,7 @@
   function pack(clips) {
     const rows = [];
     for (const clip of clips.sort((left, right) => left.at - right.at)) {
-      const minimumWidth = clip.type === "time" ? markerWidth : clip.placementId ? placementWidth : 6;
+      const minimumWidth = minimumClipWidth(clip) || 6;
       const end = Math.max(clip.end, clip.at + minimumWidth / trackWidth * duration);
       const available = rows.findIndex((row) => row.end <= clip.at + 0.000001);
       if (available < 0) rows.push({ end, clips: [clip] });
@@ -291,8 +307,13 @@
       control.dataset.placementId = clip.placementId;
       control.setAttribute("aria-keyshortcuts", "Backspace Delete");
       control.title += " · 可拖动，按退格键（←）、Delete 或右键删除";
-      placementControls.set(control, { clip, button: control, handle });
     }
+    if (canMix(clip)) {
+      control.dataset.audioClip = clipKey(clip);
+      control.style.minWidth = audioClipWidth + "px";
+      control.title += " · 右键设置片段音量、淡入和淡出";
+    }
+    if (clip.placementId || canMix(clip)) clipControls.set(control, { clip, button: control, handle });
     if (focused && clipKey(clip) === clipKey(focused.clip)) return focused.grip ? handle : control;
   }
 
@@ -303,7 +324,8 @@
     closePlacementMenu();
     const active = document.activeElement;
     const grip = resizeHandles.get(active);
-    const focused = grip ? { clip: grip.clip, grip: true } : placementControls.get(active);
+    const focused = grip ? { clip: grip.clip, grip: true } : clipControls.get(active);
+    const selectedKey = selectedAudio?.button.dataset.audioClip;
     let nextFocus;
     duration = Number.isFinite(model?.duration) ? Math.max(0, model.duration) : 0;
     drawRuler();
@@ -330,6 +352,8 @@
       }
       field.replaceChildren(fragment);
     }
+    const nextSelection = selectedKey && surface.querySelector('[data-audio-clip="' + CSS.escape(selectedKey) + '"]');
+    selectAudioClip(clipControls.get(nextSelection));
     nextFocus?.focus({ preventScroll: true });
     setTime(Math.min(position, duration));
   }
@@ -491,7 +515,7 @@
     if (resize || moving || event.button !== 0 || !event.isPrimary || !duration) return;
     const target = event.target.closest("[data-clip-resize]");
     const placement = event.target.closest(".timeline-clip[data-placement-id]");
-    const item = resizeHandles.get(target) ?? placementControls.get(placement);
+    const item = resizeHandles.get(target) ?? clipControls.get(placement);
     const control = target ?? placement;
     if (!item || !control) return;
     const pixelsPerSecond = control.parentElement.getBoundingClientRect().width / duration;
@@ -543,7 +567,7 @@
       return;
     }
     if (resize || moving) return;
-    const placement = handle ?? placementControls.get(event.target);
+    const placement = handle ?? clipControls.get(event.target);
     if ((event.key === "Backspace" || event.key === "Delete") && placement?.clip.placementId && !event.isComposing) {
       event.preventDefault();
       if (!event.repeat) emit("asset-remove", { placementId: placement.clip.placementId });
@@ -570,6 +594,7 @@
     }
     if (event.target.closest("[data-clip-resize]")) return;
     const clip = event.target.closest(".timeline-clip[data-seek-to]");
+    selectAudioClip(clipControls.get(clip));
     if (clip) {
       const { seekTo, scriptLine } = clip.dataset;
       seek(Number(seekTo));
@@ -584,6 +609,23 @@
     seek((event.clientX - bounds.left) / bounds.width * duration);
   });
 
+  function selectAudioClip(item) {
+    const selected = canMix(item?.clip) ? item : undefined;
+    if (selectedAudio?.button === selected?.button) return;
+    selectedAudio?.button.removeAttribute("aria-current");
+    selectedAudio = selected;
+    if (clipAudioButton) clipAudioButton.disabled = !selected;
+    selected?.button.setAttribute("aria-current", "true");
+  }
+
+  function openAudioSettings(item, trigger) {
+    if (canMix(item?.clip)) {
+      emit("clip-audio", { placementId: item.clip.placementId, line: item.clip.line, trigger });
+    }
+  }
+
+  clipAudioButton?.addEventListener("click", () => openAudioSettings(selectedAudio, clipAudioButton));
+
   function closePlacementMenu(restoreFocus = false) {
     if (!menuPlacement) return;
     const { button } = menuPlacement;
@@ -593,11 +635,15 @@
   }
 
   surface.addEventListener("contextmenu", (event) => {
-    const target = event.target.closest(".timeline-clip[data-placement-id], [data-clip-resize]");
-    const placement = placementControls.get(target) ?? resizeHandles.get(target);
-    if (!placement?.clip.placementId) return;
+    const target = event.target.closest(".timeline-clip, [data-clip-resize]");
+    const item = clipControls.get(target) ?? resizeHandles.get(target);
+    const hasAudio = canMix(item?.clip);
+    if (!item?.clip.placementId && !hasAudio) return;
     event.preventDefault();
-    menuPlacement = placement;
+    selectAudioClip(item);
+    menuPlacement = item;
+    editClipAudio.hidden = !hasAudio;
+    removePlacement.hidden = !item.clip.placementId;
     placementMenu.hidden = false;
     const hostBounds = host.getBoundingClientRect();
     const targetBounds = target.getBoundingClientRect();
@@ -605,7 +651,12 @@
     const y = event.clientY || targetBounds.bottom;
     placementMenu.style.left = Math.max(4, Math.min(hostBounds.width - placementMenu.offsetWidth - 4, x - hostBounds.left)) + "px";
     placementMenu.style.top = Math.max(4, Math.min(hostBounds.height - placementMenu.offsetHeight - 4, y - hostBounds.top)) + "px";
-    removePlacement.focus({ preventScroll: true });
+    (hasAudio ? editClipAudio : removePlacement).focus({ preventScroll: true });
+  });
+  editClipAudio.addEventListener("click", () => {
+    const item = menuPlacement;
+    closePlacementMenu(true);
+    openAudioSettings(item, item?.button);
   });
   removePlacement.addEventListener("click", () => {
     const placementId = menuPlacement?.clip.placementId;

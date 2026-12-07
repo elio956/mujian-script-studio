@@ -59,6 +59,37 @@
   text-align: end;
 }
 
+.clip-audio-toggle { flex: none; font-size: .81rem; }
+.clip-audio-toggle:disabled { opacity: .5; cursor: default; }
+
+.clip-audio-dialog {
+  inline-size: min(360px, calc(100% - 28px));
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  color: var(--ink);
+  background: var(--paper);
+  box-shadow: 0 16px 50px #13241f50;
+}
+
+.clip-audio-dialog::backdrop { background: #0c1513a6; }
+.clip-audio-dialog form { display: grid; gap: 14px; padding: 18px; }
+.clip-audio-dialog h2 { margin: 0 0 5px; font-size: 1rem; }
+.clip-audio-dialog p { margin: 0; color: var(--muted); font-size: .85rem; overflow-wrap: anywhere; }
+.clip-audio-fades { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.clip-audio-fades label { display: grid; gap: 5px; font-size: .85rem; }
+.clip-audio-fades input {
+  inline-size: 100%;
+  min-inline-size: 0;
+  padding: 7px 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  color: var(--ink);
+  background: var(--inset, #f3f6ef);
+  font: inherit;
+}
+.clip-audio-actions { display: flex; justify-content: end; gap: 8px; }
+
 @media (min-width: 641px) and (max-width: 760px) {
   .timeline-head:has(> .audio-mixer) {
     flex-wrap: wrap;
