@@ -13,7 +13,7 @@
     return button;
   }
 
-  function create(gallery, { onDelete, onRename, onMove }) {
+  function create(gallery, { onDelete, onRename, onMove, onFullscreen }) {
     let openCard;
     let renamingAsset;
     let draggedCard;
@@ -32,10 +32,11 @@
     menu.setAttribute("role", "menu");
     menu.setAttribute("aria-label", "素材选项");
     const renameAction = makeButton("", "重命名");
+    const fullscreenAction = makeButton("", "在播放头处添加全屏图片");
     const earlierAction = makeButton("", "前移");
     const laterAction = makeButton("", "后移");
     renameAction.dataset.action = "rename";
-    for (const item of [renameAction, earlierAction, laterAction]) {
+    for (const item of [renameAction, fullscreenAction, earlierAction, laterAction]) {
       item.setAttribute("role", "menuitem");
       item.tabIndex = -1;
       menu.append(item);
@@ -75,6 +76,7 @@
       earlierAction.disabled = index === 0;
       laterAction.disabled = index === categoryCards.length - 1;
       renameAction.hidden = !card.hasAttribute("data-rename");
+      fullscreenAction.hidden = !onFullscreen || card.dataset.imageCategory !== "images";
       openCard = card;
       card.querySelector(".image-library-more").setAttribute("aria-expanded", "true");
       menu.hidden = false;
@@ -82,6 +84,12 @@
       menu.style.top = `${Math.max(6, Math.min(y, window.innerHeight - menu.offsetHeight - 6))}px`;
       (menu.querySelector("button:not([hidden]):not(:disabled)") ?? menu).focus({ preventScroll: true });
     }
+
+    fullscreenAction.addEventListener("click", () => {
+      const card = openCard;
+      closeMenu(true);
+      if (card && gallery.contains(card)) onFullscreen?.(card.dataset.imageId);
+    });
 
     renameAction.addEventListener("click", () => {
       const card = openCard;

@@ -19,6 +19,7 @@
   <link rel="stylesheet" href="./sticker-resize.css">
   <link rel="stylesheet" href="./emoji-panel.css">
   <link rel="stylesheet" href="./media-viewer.css">
+  <link rel="stylesheet" href="./fullscreen-pictures.css">
   <link rel="stylesheet" href="./phone-surfaces.css">
   <link rel="stylesheet" href="./phone-inbox.css">
   <link rel="stylesheet" href="./phone-notification-center.css">
@@ -31,6 +32,7 @@
   <script defer src="./media-catalog.js"></script>
   <script defer src="./curated-audio.js"></script>
   <script defer src="./heartbeat-audio.js"></script>
+  <script defer src="./fullscreen-pictures.js"></script>
   <script defer src="./timeline-placements.js"></script>
   <script defer src="./timeline.js"></script>
   <script defer src="./audio-mixer.js"></script>
@@ -238,6 +240,7 @@
                 </div>
               </div>
               <div class="phone-bottom" aria-hidden="true"></div>
+              <div id="phone-fullscreen-pictures" class="phone-fullscreen-pictures" aria-hidden="true" hidden></div>
             </div>
           </div>
         </div>
@@ -307,6 +310,8 @@
         <h2 id="timeline-title">时间轴与素材轨道</h2>
         <button type="button" class="button button-small clip-audio-toggle" id="clip-audio-settings"
           title="选中音频片段后调整音量、淡入和淡出" aria-haspopup="dialog" disabled>片段音量</button>
+        <button type="button" class="button button-small clip-audio-toggle" id="fullscreen-picture-settings"
+          title="设置全屏图片的开始时间、时长、淡入和淡出" aria-haspopup="dialog" hidden>画面设置</button>
         <div class="typing-speed-control">
           <label for="typing-speed">打字速度</label>
           <input type="range" id="typing-speed" min="1" max="2" step="0.1" value="1.5" aria-valuetext="1.5倍">
@@ -340,6 +345,25 @@
           <input type="number" name="bpm" step="1" title="每分钟心跳次数" disabled required>
         </label>
         <p id="clip-audio-feedback" role="alert" hidden>片段已变化，请重新选择后编辑。</p>
+        <div class="clip-audio-actions">
+          <button type="button" class="button button-light" data-cancel>取消</button>
+          <button type="submit" class="button button-solid">保存</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog class="clip-audio-dialog" id="fullscreen-picture-dialog" aria-labelledby="fullscreen-picture-title">
+      <form>
+        <header>
+          <h2 id="fullscreen-picture-title">全屏图片设置</h2>
+          <p id="fullscreen-picture-description"></p>
+        </header>
+        <div class="clip-audio-fades">
+          <label>开始时间（秒）<input type="number" name="at" min="0" max="150000" step="0.01" required autofocus></label>
+          <label>时长（秒）<input type="number" name="duration" step="0.01" required></label>
+          <label>淡入（秒）<input type="number" name="fadeIn" min="0" step="0.01" required></label>
+          <label>淡出（秒）<input type="number" name="fadeOut" min="0" step="0.01" required></label>
+        </div>
+        <p id="fullscreen-picture-feedback" role="alert" hidden></p>
         <div class="clip-audio-actions">
           <button type="button" class="button button-light" data-cancel>取消</button>
           <button type="submit" class="button button-solid">保存</button>

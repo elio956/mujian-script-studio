@@ -5,9 +5,11 @@
   const progress = document.getElementById("preview-progress");
   const play = document.getElementById("play-preview");
   const clipAudioButton = document.getElementById("clip-audio-settings");
+  const fullscreenButton = document.getElementById("fullscreen-picture-settings");
   if (!host || !progress) return;
 
   const groups = [
+    { key: "fullscreen", label: "全屏图片", types: ["fullscreen"] },
     { key: "talk", label: "对白与通知", types: ["message", "privateMessage", "system", "time", "timestamp"] },
     { key: "visual", label: "画面素材", types: ["image", "sticker", "video", "viewMedia"] },
     { key: "voice", label: "角色语音", types: ["voice"] },
@@ -20,7 +22,7 @@
   const audioTypes = new Set(["voice", "sfx", "ambience", "bgm"]);
   const assetDragType = "application/x-mujian-timeline-asset";
   const assetLane = new Map([
-    ["images", "visual"], ["stickers", "visual"], ["video", "visual"],
+    ["images", "visual"], ["stickers", "visual"], ["video", "visual"], ["fullscreen", "fullscreen"],
     ["voice", "voice"], ["sfx", "sfx"], ["ambience", "ambience"], ["bgm", "bgm"],
   ]);
   const clipRowHeight = 28;
@@ -71,11 +73,11 @@
   surface.append(overlay);
   scroll.append(surface);
   const placementMenu = element("div", "timeline-placement-menu");
-  const editClipAudio = element("button", "", "片段音量");
-  editClipAudio.type = "button";
+  const editClip = element("button");
+  editClip.type = "button";
   const removePlacement = element("button", "", "删除片段");
   removePlacement.type = "button";
-  placementMenu.append(editClipAudio, removePlacement);
+  placementMenu.append(editClip, removePlacement);
   placementMenu.hidden = true;
   host.append(scroll, resizeReadout, placementMenu);
 
@@ -86,7 +88,7 @@
   let labelWidth = 0;
   const resizeHandles = new WeakMap();
   const clipControls = new WeakMap();
-  let selectedAudio;
+  let selectedClip;
   let resize;
   let resizeClick;
   let moving;
@@ -160,16 +162,19 @@
     const nextLoop = new Map();
     let nextVisual = duration;
     let nextViewer = duration;
-    for (let index = model.events.length - 1; index >= 0; index--) {
-      const event = model.events[index];
+    const events = model.events.concat(model.fullscreenPictures ?? []);
+    for (let index = events.length - 1; index >= 0; index--) {
+      const event = events[index];
       const lane = groupByType.get(event.type);
       if (!lane || !Number.isFinite(event.at)) continue;
       if (event.placementId) {
         const label = clipLabel(event, model.assets);
         const length = event.clipDuration ?? event.duration;
         if (label && Number.isFinite(length) && length > 0) {
+          const seekTo = event.type === "fullscreen"
+            ? event.at + Math.min(event.fades.fadeIn, length - 0.01) : event.at;
           clips.push({
-            lane, label, at: event.at, seekTo: event.at, type: event.type, trim: event.trim,
+            lane, label, at: event.at, seekTo, type: event.type, trim: event.trim,
             end: Math.min(duration, event.at + length), placementId: event.placementId,
           });
         }
@@ -313,6 +318,10 @@
       control.style.minWidth = audioClipWidth + "px";
       control.title += " · 右键设置片段音量、淡入和淡出";
     }
+    if (clip.type === "fullscreen") {
+      control.dataset.fullscreenClip = clipKey(clip);
+      control.title += " · 双击或右键打开画面设置";
+    }
     if (clip.placementId || canMix(clip)) clipControls.set(control, { clip, button: control, handle });
     if (focused && clipKey(clip) === clipKey(focused.clip)) return focused.grip ? handle : control;
   }
@@ -325,7 +334,7 @@
     const active = document.activeElement;
     const grip = resizeHandles.get(active);
     const focused = grip ? { clip: grip.clip, grip: true } : clipControls.get(active);
-    const selectedKey = selectedAudio?.button.dataset.audioClip;
+    const selectedKey = selectedClip && clipKey(selectedClip.clip);
     let nextFocus;
     duration = Number.isFinite(model?.duration) ? Math.max(0, model.duration) : 0;
     drawRuler();
@@ -352,8 +361,9 @@
       }
       field.replaceChildren(fragment);
     }
-    const nextSelection = selectedKey && surface.querySelector('[data-audio-clip="' + CSS.escape(selectedKey) + '"]');
-    selectAudioClip(clipControls.get(nextSelection));
+    const key = selectedKey && CSS.escape(selectedKey);
+    const nextSelection = key && surface.querySelector(`[data-audio-clip="${key}"], [data-fullscreen-clip="${key}"]`);
+    selectSettingsClip(clipControls.get(nextSelection));
     nextFocus?.focus({ preventScroll: true });
     setTime(Math.min(position, duration));
   }
@@ -594,7 +604,7 @@
     }
     if (event.target.closest("[data-clip-resize]")) return;
     const clip = event.target.closest(".timeline-clip[data-seek-to]");
-    selectAudioClip(clipControls.get(clip));
+    selectSettingsClip(clipControls.get(clip));
     if (clip) {
       const { seekTo, scriptLine } = clip.dataset;
       seek(Number(seekTo));
@@ -609,22 +619,30 @@
     seek((event.clientX - bounds.left) / bounds.width * duration);
   });
 
-  function selectAudioClip(item) {
-    const selected = canMix(item?.clip) ? item : undefined;
-    if (selectedAudio?.button === selected?.button) return;
-    selectedAudio?.button.removeAttribute("aria-current");
-    selectedAudio = selected;
-    if (clipAudioButton) clipAudioButton.disabled = !selected;
+  function selectSettingsClip(item) {
+    const selected = canMix(item?.clip) || item?.clip.type === "fullscreen" ? item : undefined;
+    if (selectedClip?.button === selected?.button) return;
+    selectedClip?.button.removeAttribute("aria-current");
+    selectedClip = selected;
+    if (clipAudioButton) clipAudioButton.disabled = !canMix(selected?.clip);
+    if (fullscreenButton) fullscreenButton.hidden = selected?.clip.type !== "fullscreen";
     selected?.button.setAttribute("aria-current", "true");
   }
 
-  function openAudioSettings(item, trigger) {
+  function openClipSettings(item, trigger) {
     if (canMix(item?.clip)) {
       emit("clip-audio", { placementId: item.clip.placementId, line: item.clip.line, trigger });
+    } else if (item?.clip.type === "fullscreen") {
+      emit("fullscreen-picture", { placementId: item.clip.placementId, trigger });
     }
   }
 
-  clipAudioButton?.addEventListener("click", () => openAudioSettings(selectedAudio, clipAudioButton));
+  clipAudioButton?.addEventListener("click", () => openClipSettings(selectedClip, clipAudioButton));
+  fullscreenButton?.addEventListener("click", () => openClipSettings(selectedClip, fullscreenButton));
+  surface.addEventListener("dblclick", (event) => {
+    const button = event.target.closest("[data-fullscreen-clip]");
+    if (button) openClipSettings(clipControls.get(button), button);
+  });
 
   function closePlacementMenu(restoreFocus = false) {
     if (!menuPlacement) return;
@@ -638,11 +656,13 @@
     const target = event.target.closest(".timeline-clip, [data-clip-resize]");
     const item = clipControls.get(target) ?? resizeHandles.get(target);
     const hasAudio = canMix(item?.clip);
+    const hasSettings = hasAudio || item?.clip.type === "fullscreen";
     if (!item?.clip.placementId && !hasAudio) return;
     event.preventDefault();
-    selectAudioClip(item);
+    selectSettingsClip(item);
     menuPlacement = item;
-    editClipAudio.hidden = !hasAudio;
+    editClip.hidden = !hasSettings;
+    editClip.textContent = hasAudio ? "片段音量" : "画面设置";
     removePlacement.hidden = !item.clip.placementId;
     placementMenu.hidden = false;
     const hostBounds = host.getBoundingClientRect();
@@ -651,12 +671,12 @@
     const y = event.clientY || targetBounds.bottom;
     placementMenu.style.left = Math.max(4, Math.min(hostBounds.width - placementMenu.offsetWidth - 4, x - hostBounds.left)) + "px";
     placementMenu.style.top = Math.max(4, Math.min(hostBounds.height - placementMenu.offsetHeight - 4, y - hostBounds.top)) + "px";
-    (hasAudio ? editClipAudio : removePlacement).focus({ preventScroll: true });
+    (hasSettings ? editClip : removePlacement).focus({ preventScroll: true });
   });
-  editClipAudio.addEventListener("click", () => {
+  editClip.addEventListener("click", () => {
     const item = menuPlacement;
     closePlacementMenu(true);
-    openAudioSettings(item, item?.button);
+    openClipSettings(item, item?.button);
   });
   removePlacement.addEventListener("click", () => {
     const placementId = menuPlacement?.clip.placementId;
@@ -717,8 +737,10 @@
     event.preventDefault();
     let asset;
     try { asset = JSON.parse(event.dataTransfer.getData(assetDragType)); } catch { return; }
-    const { category, id } = asset ?? {};
-    if (typeof id !== "string" || !id || assetLane.get(category) !== field.parentElement.dataset.lane) return;
+    const lane = field.parentElement.dataset.lane;
+    const category = lane === "fullscreen" && asset?.category === "images" ? "fullscreen" : asset?.category;
+    const id = asset?.id;
+    if (typeof id !== "string" || !id || assetLane.get(category) !== lane) return;
     const at = dropTime(field, event.clientX);
     emit("asset-drop", { category, id, at });
   });

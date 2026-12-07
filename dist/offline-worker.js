@@ -7,13 +7,13 @@ const OFFLINE_ALLOWED = "/.mujian-offline-allowed";
 const RELEASE_PARAMETER = "mujian-shell";
 const CORE_FILES = new Set([
   "/app.js", "/audio-mixer.js", "/avatar-catalog.js", "/avatar-picker.js", "/curated-audio.js",
-  "/emoji-composer.js", "/heartbeat-audio.js", "/image-library.js", "/image-zoom-editor.js", "/local-media-folder.js",
+  "/emoji-composer.js", "/fullscreen-pictures.js", "/heartbeat-audio.js", "/image-library.js", "/image-zoom-editor.js", "/local-media-folder.js",
   "/media-catalog.js", "/media-storage.js", "/media-viewer.js", "/music-signal.js", "/offline-start.js",
   "/phone-inbox.js", "/phone-notification-center.js", "/phone-surfaces.js", "/project-archives.js", "/sender-picker.js",
   "/sticker-crop.js", "/sticker-resize.js", "/theme.js", "/timeline.js", "/timeline-placements.js",
   "/typing-keys.js", "/typing-audio.js", "/video-export.js", "/workspace-resize.js",
   "/vendor/pinyin-pro/index.js", "/vendor/wechat-online/components.js", "/vendor/wechat-online/emoji/manifest.js",
-  "/audio-mixer.css", "/avatar-picker.css", "/emoji-panel.css", "/image-library.css", "/image-zoom-editor.css",
+  "/audio-mixer.css", "/avatar-picker.css", "/emoji-panel.css", "/fullscreen-pictures.css", "/image-library.css", "/image-zoom-editor.css",
   "/media-viewer.css", "/phone-chat-controls.css", "/phone-chat.css", "/phone-inbox.css", "/phone-music.css",
   "/phone-notification-center.css", "/phone-surfaces.css", "/project-archives.css", "/sender-picker.css", "/sticker-crop.css",
   "/sticker-resize.css", "/studio.css", "/theme.css", "/timeline.css", "/workspace.css",

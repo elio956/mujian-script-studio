@@ -161,6 +161,8 @@
   let avatarLibraryView;
   let database;
   const placementStore = window.MujianTimelinePlacements;
+  const fullscreenMedia = window.MujianFullscreenPictures;
+  const fullscreenPictures = fullscreenMedia.create(get("phone-fullscreen-pictures"), get("fullscreen-picture-dialog"));
   const heartbeatAudio = window.MujianHeartbeatAudio;
   const mediaStorage = window.MujianMediaStorage;
   const projectArchives = window.MujianProjectArchives;
@@ -182,6 +184,7 @@
   });
   const imageLibraryControls = window.MujianImageLibrary.create(gallery, {
     onDelete: deletePicture, onRename: renamePicture, onMove: movePicture,
+    onFullscreen: (id) => addTimelineAsset("fullscreen", id, time),
   });
   const zoomEditor = window.MujianImageZoomEditor.create(get("preview-title").closest(".preview-panel"), {
     onEdit: editPictureZoom, onSave: savePictureZoom, onCancel: cancelPictureZoom,
@@ -750,7 +753,7 @@
   }
 
   function holdRange(type, media) {
-    if (MEDIA_GROUPS[type]?.loop) return { min: MIN_CLIP_HOLD, max: MAX_LOOP_HOLD };
+    if (MEDIA_GROUPS[type]?.loop || type === "fullscreen") return { min: MIN_CLIP_HOLD, max: MAX_LOOP_HOLD };
     if (type === "sfx" || type === "voice") return { min: Math.min(MIN_CLIP_HOLD, media.duration), max: media.duration };
     return { min: type === "time" ? 0 : MIN_CLIP_HOLD, max: Math.max(60, Math.ceil((media?.duration ?? 0) + 0.2)) };
   }
@@ -891,11 +894,12 @@
   }
 
   function placementAsset(category, id, assets) {
-    if (category === "images" || category === "stickers") {
-      const asset = assets.get(id);
+    if (category === "images" || category === "stickers" || category === "fullscreen") {
+      const asset = assets.get(id) ?? draft.images.find((item) => item.id === id);
       if (!asset || !asset.src && !asset.data) return;
       const imageCategory = asset.kind === "sticker" || asset.category === "stickers" ? "stickers"
         : asset.kind === "expression" ? "emoji" : "images";
+      if (category === "fullscreen" && imageCategory === "images") return { type: "fullscreen", media: asset };
       if (category === imageCategory) return { type: "image", media: asset };
     } else if (Object.hasOwn(MEDIA_GROUPS, category)) {
       const media = lookupMedia(id);
@@ -905,6 +909,7 @@
 
   function compilePlacements(assets) {
     const events = [];
+    const pictures = [];
     let end = 0;
     for (const placement of draft.placements) {
       const { id, assetId, category, at } = placement;
@@ -919,10 +924,15 @@
       };
       if (placement.mix) event.mix = placement.mix;
       if (category === "stickers") event.appearance = "sticker";
-      events.push(event);
+      if (category === "fullscreen") {
+        event.fades = fullscreenMedia.readFades(placement.fades, duration);
+        pictures.push(event);
+      } else {
+        events.push(event);
+      }
       end = Math.max(end, at + duration);
     }
-    return { events, end };
+    return { events, end, pictures: pictures.sort((left, right) => left.at - right.at) };
   }
 
   function parse(script) {
@@ -1165,7 +1175,7 @@
     }
     if (lines.length > MAX_LINES) errors.push(`预览会显示前 ${MAX_LINES} 行。`);
     const placed = compilePlacements(assets);
-    const schedule = events.length || placed.events.length
+    const schedule = events.length || placed.end
       ? scheduleScript(steps, clickedVideos, placed.end) : { duration: 0, compositions: [], sendTimes: [], replyWindows: [] };
     if (openingTimeLine !== undefined) {
       const openingTime = { type: "time", text: sceneTime, at: 0, line: openingTimeLine };
@@ -1187,7 +1197,7 @@
     const phoneHistory = window.MujianPhoneSurfaces.history(events, sceneTime, characterName, isOwn);
     const avatarCharacters = [...new Set([...members, ...events
       .filter(event => event.type === "privateMessage").map(event => event.recipient ?? event.speaker)])];
-    return { group, sceneTime, events, audioEvents, views, lineEvents, assets, phoneHistory, emojiList, emojiLookup, extraEmoji: [...extraEmoji.values()], errors,
+    return { group, sceneTime, events, audioEvents, views, fullscreenPictures: placed.pictures, lineEvents, assets, phoneHistory, emojiList, emojiLookup, extraEmoji: [...extraEmoji.values()], errors,
       characters: [...members], avatarCharacters, members: manualMemberCount ?? members.size, manualMemberCount, lines: lines.length,
       ...schedule };
   }
@@ -1522,6 +1532,7 @@
     drawChat(follow, typing);
     phoneSurfaces.update(timeline, time, renderedCount, mediaSeek, typingContact);
     syncMediaViewer(mediaSeek, follow);
+    fullscreenPictures.render(timeline.fullscreenPictures, time);
     if (!running) drawMusicIndicator();
   }
 
@@ -1638,10 +1649,11 @@
     return event?.media?.id === heartbeatAudio.assetId ? event.mix?.bpm ?? heartbeatAudio.defaultBpm : undefined;
   }
 
-  function preparePlaybackSounds() {
+  function preparePlayback() {
     const tasks = [];
     if (timeline.sendTimes.length) tasks.push(typingAudio.prepare());
     if (timeline.audioEvents.some((event) => event.media?.id === heartbeatAudio.assetId)) tasks.push(heartbeatAudio.prepare());
+    if (timeline.fullscreenPictures.length) tasks.push(fullscreenMedia.prepare(timeline.fullscreenPictures));
     return tasks.length ? Promise.all(tasks) : undefined;
   }
 
@@ -1757,7 +1769,7 @@
       return;
     }
     if (!timeline.duration) return;
-    const soundsReady = preparePlaybackSounds();
+    const playbackReady = preparePlayback();
     prepareMusicSignal();
     closeZoomEditor();
     manualEmoji = undefined;
@@ -1774,7 +1786,7 @@
       syncPlayback(true);
       animation = window.requestAnimationFrame(tick);
     }
-    if (soundsReady) void soundsReady.then(begin);
+    if (playbackReady) void playbackReady.then(begin);
     else begin();
   }
 
@@ -2023,15 +2035,37 @@
     });
   });
 
-  document.addEventListener("mujian:asset-drop", ({ detail }) => {
-    if (videoExport || !Number.isFinite(detail?.at)) return;
-    const { category, id, at } = detail;
+  function addTimelineAsset(category, id, at) {
+    if (videoExport || !Number.isFinite(at)) return;
     const asset = placementAsset(category, id, timeline.assets);
     if (!asset) return;
-    const duration = asset.type === "image" ? CHAT_ASSET_HOLD
+    const duration = category === "fullscreen" ? 3 : asset.type === "image" ? CHAT_ASSET_HOLD
       : id === heartbeatAudio.assetId ? heartbeatAudio.defaultClipLength : asset.media.duration;
-    const placement = placementStore.create({ category, assetId: id, at: placementTime(at), duration });
-    if (placement) savePlacements([...draft.placements, placement], placement.at);
+    const fades = category === "fullscreen" ? { fadeIn: 0.3, fadeOut: 0.3 } : undefined;
+    const placement = placementStore.create({ category, assetId: id, at: placementTime(at), duration, fades });
+    if (placement) savePlacements([...draft.placements, placement], placement.at + (placement.fades?.fadeIn ?? 0));
+  }
+
+  document.addEventListener("mujian:asset-drop", ({ detail }) => {
+    if (detail) addTimelineAsset(detail.category, detail.id, detail.at);
+  });
+
+  document.addEventListener("mujian:fullscreen-picture", ({ detail }) => {
+    if (videoExport || !detail?.placementId) return;
+    const clip = timeline.fullscreenPictures.find((item) => item.placementId === detail.placementId);
+    if (!clip) return;
+    const initialDraft = draft;
+    fullscreenPictures.open(clip, (settings) => {
+      const original = draft.placements.find((item) => item.id === clip.placementId);
+      if (!original || draft !== initialDraft || videoExport) return false;
+      const at = placementTime(settings.at);
+      const duration = Math.min(clip.trim.max, Math.max(clip.trim.min, settings.duration));
+      const fades = fullscreenMedia.readFades(settings.fades, duration);
+      const replacement = { ...original, at, duration, fades };
+      const previewAt = at + Math.min(fades.fadeIn, duration - 0.01);
+      savePlacements(draft.placements.map((item) => item === original ? replacement : item), previewAt);
+      return true;
+    }, detail.trigger);
   });
 
   document.addEventListener("mujian:asset-move", ({ detail }) => {
@@ -2051,7 +2085,8 @@
   document.addEventListener("mujian:clip-resize", ({ detail }) => {
     if (!Number.isFinite(detail?.seconds) || videoExport) return;
     if (typeof detail.placementId === "string") {
-      const event = timeline?.events.find((item) => item.placementId === detail.placementId);
+      const event = timeline?.events.find((item) => item.placementId === detail.placementId) ??
+        timeline?.fullscreenPictures.find((item) => item.placementId === detail.placementId);
       if (!event?.trim) return;
       const { min, max, seconds } = event.trim;
       const duration = Math.max(min, Math.min(max, Number(detail.seconds.toFixed(2))));
@@ -2429,7 +2464,9 @@
       stock.set(id, { ...stock.get(id), hidden: true });
     } else {
       const reference = !isWallpaper && timeline.events.find((event) => event.type === "image" && event.text === id && !event.placementId);
-      const placed = !isWallpaper && draft.placements.some((item) => item.category === category && item.assetId === id);
+      const usesPicture = (item) => item.assetId === id && (item.category === category ||
+        category === "images" && item.category === "fullscreen");
+      const placed = !isWallpaper && draft.placements.some(usesPicture);
       const references = [
         reference && `第 ${reference.line} 行引用了此素材。`,
         placed && "时间轴上的叠加片段也会删除。",
@@ -2443,7 +2480,7 @@
         return;
       }
       if (picture.src) URL.revokeObjectURL(picture.src);
-      if (placed) draft.placements = draft.placements.filter((item) => item.category !== category || item.assetId !== id);
+      if (placed) draft.placements = draft.placements.filter((item) => !usesPicture(item));
       if (isWallpaper) draft.wallpaper.assets = draft.wallpaper.assets.filter((image) => image.id !== id);
       else draft.images = draft.images.filter((image) => image.id !== id);
     }
@@ -2512,7 +2549,7 @@
     assetTypeNote.textContent = choosingAvatars ? "拖动头像调序，悬停点 × 删除。已应用的头像仍会显示。"
       : assetTab === "stickers" ? "可粘贴、裁切、拖动排序或拖到时间轴叠加。拖动预览中的表情包边角可调大小。"
       : stickerCategory ? "内置 WeChat Online 表情，也可粘贴小表情图片。"
-        : choosingImages ? "可粘贴图片、右键改名、拖动排序或拖到时间轴叠加。"
+        : choosingImages ? "可粘贴或拖动排序。拖到「全屏图片」轨道可制作片头和插页。"
           : choosingWallpaper ? "可粘贴图片。点击卡片应用背景，右键改名，拖动排序。"
             : choosingAudio ? "把音频拖到对应轨道，可以和对白或其他音频叠加。" : "";
     for (const button of tabs.querySelectorAll("[data-assets]")) {
@@ -2869,7 +2906,7 @@
       return;
     }
     const job = { phase: "requesting", previousTime: time };
-    const soundsReady = preparePlaybackSounds();
+    const playbackReady = preparePlayback();
     prepareMusicSignal();
     videoExport = job;
     setPlaying(false);
@@ -2885,7 +2922,7 @@
         preferWebM: timeline.sendTimes.length > 0 && draft.audioLevels.sfx > 0,
         async beforeRecord() {
           applyScript(false, true, 0);
-          await soundsReady;
+          await playbackReady;
           await new Promise((resolve) => window.requestAnimationFrame(resolve));
         },
       });

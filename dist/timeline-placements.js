@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const visualCategories = new Set(["images", "stickers"]);
+  const visualCategories = new Set(["images", "stickers", "fullscreen"]);
   const mediaCategories = new Set(["video", "bgm", "sfx", "ambience", "voice"]);
   const imageId = /^[a-z0-9_-]{1,65}$/i;
   const mediaId = /^(?:stock-[a-z0-9_-]{1,84}|usr-[a-z0-9_-]{1,60})$/i;
@@ -16,6 +16,7 @@
         !Number.isFinite(at) || at < 0 || at > maxSeconds ||
         !Number.isFinite(duration) || duration <= 0 || duration > maxSeconds) return null;
     const placement = { category, assetId, at, duration };
+    if (category === "fullscreen") placement.fades = window.MujianFullscreenPictures.readFades(value.fades, duration);
     if (value.mix && mediaCategories.has(category) && category !== "video") {
       const mix = window.MujianAudioMixer.readClipMix(value.mix, assetId);
       if (mix) placement.mix = mix;
