@@ -23,7 +23,7 @@
 | 剧本解析、事件调度、预览与导出共享时钟 | `dist/app.js` 的 `parse`、`scheduleScript`、`applyScript`、`draw`、`syncPlayback` |
 | 群聊样式和小表情 | `dist/phone-chat.css`、`dist/vendor/wechat-online/`、`dist/emoji-composer.js` |
 | 私信横幅、小窗、消息列表和通知中心 | `dist/phone-surfaces.js`、`dist/phone-inbox.js`、`dist/phone-notification-center.js` 及同名 CSS |
-| 打字和发送音 | `dist/app.js` 的 `prepareTyping`、`appendKeySounds`、`typingState`，以及 `dist/typing-keys.js`、`dist/typing-audio.js` |
+| 打字和发送音 | `dist/app.js` 的 `prepareTyping`、`typingState` 和 `scheduleScript`，以及 `dist/typing-keys.js`、`dist/typing-audio.js` |
 | 时间轴绘制、重叠片段、拖动和双向定位 | `dist/timeline.js`、`dist/timeline-placements.js`，以及 `dist/app.js` 的时间轴事件处理 |
 | 素材导入、分类、排序、重命名和头像 | `dist/app.js` 的素材处理，`dist/image-library.js`、`dist/avatar-picker.js`、`dist/media-catalog.js` |
 | 图片、视频查看和局部放大 | `dist/media-viewer.js`、`dist/image-zoom-editor.js`、`dist/app.js` 的 `syncMediaViewer` |
@@ -49,7 +49,7 @@
 
 - **草稿**保存在当前浏览器。剧本、时长、放大、表情包尺寸和其他设置随「导出剧本」生成的 JSON 迁移。调整数据结构时测试现有 JSON 的导入和刷新复播。
 - **自定义素材**按浏览器 IndexedDB、本机授权文件夹、账号私有云备份的顺序读取。上传先存本机，后台用 `/api/media` 同步到 Sites 的 R2。授权文件夹按设备选择。用统一的素材 ID 将剧本、素材库和时间轴对应起来。
-- **视频**用桌面 Chrome 或 Edge 选择幕间当前标签页，开启标签页音频。播放从头开始，手机画面随时间轴录制。带键声时优先 WebM。验证动作或音效时用实际导出文件检查。
+- **视频**用桌面 Chrome 或 Edge 选择幕间当前标签页，开启标签页音频。播放从头开始，手机画面随时间轴录制。带消息发送音时优先 WebM。验证动作或音效时用实际导出文件检查。
 
 ## 本地验证和发布
 

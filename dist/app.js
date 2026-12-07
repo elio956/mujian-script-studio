@@ -717,21 +717,6 @@
     return { stages, end: point, sheet, lastEmoji };
   }
 
-  function appendKeySounds(cues, inputs) {
-    let keyCount = 0;
-    for (const { steps, inputAt, speed } of inputs) {
-      let previousEnd = 0;
-      for (const { keys, end } of steps) {
-        for (const [index, key] of keys.entries()) {
-          if (typingKeys.has(key) && ++keyCount % 2 === 0) {
-            cues.push({ kind: "tap", at: inputAt + (previousEnd + index * KEYSTROKE_TIME) / speed });
-          }
-        }
-        previousEnd = end;
-      }
-    }
-  }
-
   function holdRange(type, media) {
     if (MEDIA_GROUPS[type]?.loop) return { min: MIN_CLIP_HOLD, max: MAX_LOOP_HOLD };
     if (type === "sfx" || type === "voice") return { min: Math.min(MIN_CLIP_HOLD, media.duration), max: media.duration };
@@ -744,7 +729,7 @@
     const loops = [];
     const activeLoops = new Map();
     const compositions = [];
-    const typingCues = [];
+    const sendTimes = [];
     const replyWindows = [];
     let previousMessage;
     let replyWindow;
@@ -795,18 +780,15 @@
         let sendAt;
         if (event.emojiParts) {
           event.emojiComposition = prepareEmojiComposition(event.emojiParts, next, keyboardOpen);
-          const keyboardInputs = event.emojiComposition.stages.map(stage => stage.typing).filter(Boolean);
-          appendKeySounds(typingCues, keyboardInputs);
           sendAt = event.emojiComposition.stages.at(-1).start;
           event.at = event.emojiComposition.end;
         } else {
           event.typing = prepareTyping(text, next, keyboardOpen);
-          appendKeySounds(typingCues, [event.typing]);
           sendAt = event.typing.sendAt;
           event.at = sendAt + SEND_PRESS_TIME;
         }
         compositions.push(event);
-        typingCues.push({ kind: "send", at: sendAt });
+        sendTimes.push(sendAt);
         const sendDuration = STOCK_MEDIA.get("stock-ios-message-sent")?.duration ?? 0;
         playThrough = Math.max(playThrough, sendAt + sendDuration);
         previousMessage = type === "message" || event.recipient ? event : undefined;
@@ -862,7 +844,7 @@
       const max = event.stopAt === undefined ? Math.min(MAX_LOOP_HOLD, Math.max(60, duration)) : available;
       if (max >= MIN_CLIP_HOLD) event.trim = { seconds: event.clipDuration, min: MIN_CLIP_HOLD, max };
     }
-    return { duration, compositions, typingCues, replyWindows };
+    return { duration, compositions, sendTimes, replyWindows };
   }
 
   function attachmentKey(speaker, type, id, contact) {
@@ -1146,7 +1128,7 @@
     if (lines.length > MAX_LINES) errors.push(`预览会显示前 ${MAX_LINES} 行。`);
     const placed = compilePlacements(assets);
     const schedule = events.length || placed.events.length
-      ? scheduleScript(steps, clickedVideos, placed.end) : { duration: 0, compositions: [], typingCues: [], replyWindows: [] };
+      ? scheduleScript(steps, clickedVideos, placed.end) : { duration: 0, compositions: [], sendTimes: [], replyWindows: [] };
     if (openingTimeLine !== undefined) {
       const openingTime = { type: "time", text: sceneTime, at: 0, line: openingTimeLine };
       events.unshift(openingTime);
@@ -1661,7 +1643,7 @@
   function syncPlayback(seek = false) {
     if (!running) return;
     syncSound(seek);
-    typingAudio.sync(timeline.typingCues, time, seek);
+    typingAudio.sync(timeline.sendTimes, time, seek);
     drawMusicIndicator();
   }
 
@@ -1720,7 +1702,7 @@
       return;
     }
     if (!timeline.duration) return;
-    const soundsReady = timeline.typingCues.length ? typingAudio.prepare() : undefined;
+    const soundsReady = timeline.sendTimes.length ? typingAudio.prepare() : undefined;
     prepareMusicSignal();
     closeZoomEditor();
     manualEmoji = undefined;
@@ -2782,7 +2764,7 @@
       return;
     }
     const job = { phase: "requesting", previousTime: time };
-    const soundsReady = timeline.typingCues.length ? typingAudio.prepare() : undefined;
+    const soundsReady = timeline.sendTimes.length ? typingAudio.prepare() : undefined;
     prepareMusicSignal();
     videoExport = job;
     setPlaying(false);
@@ -2795,7 +2777,7 @@
     phoneScreen.scrollIntoView({ block: "center", inline: "nearest" });
     try {
       const { hasAudio } = await videoExporter.start({
-        preferWebM: timeline.typingCues.length > 0 && draft.audioLevels.sfx > 0,
+        preferWebM: timeline.sendTimes.length > 0 && draft.audioLevels.sfx > 0,
         async beforeRecord() {
           applyScript(false, true, 0);
           await soundsReady;
