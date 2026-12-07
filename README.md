@@ -27,7 +27,7 @@
 | 时间轴绘制、重叠片段、拖动和双向定位 | `dist/timeline.js`、`dist/timeline-placements.js`，以及 `dist/app.js` 的时间轴事件处理 |
 | 素材导入、分类、排序、重命名和头像 | `dist/app.js` 的素材处理，`dist/image-library.js`、`dist/avatar-picker.js`、`dist/media-catalog.js` |
 | 图片、视频查看和局部放大 | `dist/media-viewer.js`、`dist/image-zoom-editor.js`、`dist/app.js` 的 `syncMediaViewer` |
-| 音量、音乐音浪、视频录制 | `dist/audio-mixer.js`、`dist/music-signal.js`、`dist/video-export.js`，录制从 `dist/app.js` 的 `exportVideo` 进入 |
+| 音量、心跳、音乐音浪、视频录制 | `dist/audio-mixer.js`、`dist/heartbeat-audio.js`、`dist/music-signal.js`、`dist/video-export.js`，录制从 `dist/app.js` 的 `exportVideo` 进入 |
 | 本机和云端素材、离线启动 | `dist/media-storage.js`、`dist/local-media-folder.js`、`dist/offline-worker.js`、`worker/index.mjs` |
 | 站点构建、交接页发布 | `.openai/hosting.json`、`scripts/build-site.mjs`、`dist/handoff.html` |
 
@@ -50,6 +50,7 @@
 - **草稿**保存在当前浏览器。剧本、时长、放大、表情包尺寸和其他设置随「导出剧本」生成的 JSON 迁移。调整数据结构时测试现有 JSON 的导入和刷新复播。
 - **自定义素材**按浏览器 IndexedDB、本机授权文件夹、账号私有云备份的顺序读取。上传先存本机，后台用 `/api/media` 同步到 Sites 的 R2。授权文件夹按设备选择。用统一的素材 ID 将剧本、素材库和时间轴对应起来。
 - **音频片段**在时间轴选中后点「片段音量」，或右键打开。片段音量 100% 对应轨道音量，淡入和淡出分别按秒设置。修改随草稿及导出的 JSON 保存。
+- **心跳**在「素材库 → 音效 → 环境音」。把心跳拖到轨道，打开「片段音量」调节 40–180 BPM，默认 80 BPM。拖片段右缘改持续时间。每一拍包含一组「咚咚」。
 - **视频**用桌面 Chrome 或 Edge 选择幕间当前标签页，开启标签页音频。播放从头开始，手机画面随时间轴录制。带消息发送音时优先 WebM。验证动作或音效时用实际导出文件检查。
 
 ## 本地验证和发布

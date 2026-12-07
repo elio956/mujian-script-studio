@@ -8,13 +8,15 @@
     ["voice", "角色语音"],
   ];
   const defaultClipMix = { volume: 1, fadeIn: 0, fadeOut: 0 };
+  const heartbeat = window.MujianHeartbeatAudio;
 
-  function readClipMix(raw) {
-    const { volume, fadeIn, fadeOut } = raw ?? {};
+  function readClipMix(raw, assetId) {
+    const { volume, fadeIn, fadeOut, bpm } = raw ?? {};
     if (!Number.isFinite(volume) || volume < 0 || volume > 1 ||
-        !Number.isFinite(fadeIn) || fadeIn < 0 || !Number.isFinite(fadeOut) || fadeOut < 0 ||
-        (volume === 1 && fadeIn === 0 && fadeOut === 0)) return undefined;
-    return { volume, fadeIn, fadeOut };
+        !Number.isFinite(fadeIn) || fadeIn < 0 || !Number.isFinite(fadeOut) || fadeOut < 0) return undefined;
+    const customBpm = assetId === heartbeat.assetId && heartbeat.validBpm(bpm) && bpm !== heartbeat.defaultBpm;
+    if (volume === 1 && fadeIn === 0 && fadeOut === 0 && !customBpm) return undefined;
+    return { volume, fadeIn, fadeOut, ...(customBpm ? { bpm } : {}) };
   }
 
   function clipGain(mix, offset, duration) {
@@ -103,6 +105,10 @@
     const volume = form.elements.namedItem("volume");
     const fadeIn = form.elements.namedItem("fadeIn");
     const fadeOut = form.elements.namedItem("fadeOut");
+    const bpm = form.elements.namedItem("bpm");
+    const tempoRow = bpm.closest("label");
+    bpm.min = String(heartbeat.minBpm);
+    bpm.max = String(heartbeat.maxBpm);
     const level = form.querySelector("output");
     let editing;
 
@@ -118,7 +124,8 @@
       if (!editing) return;
       const mix = readClipMix({
         volume: volume.valueAsNumber / 100, fadeIn: fadeIn.valueAsNumber, fadeOut: fadeOut.valueAsNumber,
-      });
+        bpm: bpm.valueAsNumber,
+      }, editing.assetId);
       if (editing.onSave(mix)) dialog.close();
       else feedback.hidden = false;
     });
@@ -129,15 +136,17 @@
       else document.getElementById("clip-audio-settings")?.focus({ preventScroll: true });
     });
 
-    function open({ label, duration, mix = defaultClipMix, trigger, onSave }) {
+    function open({ assetId, label, duration, mix = defaultClipMix, trigger, onSave }) {
       if (dialog.open) return;
-      editing = { trigger, onSave };
+      editing = { assetId, trigger, onSave };
       const max = Math.floor(duration * 100 + 0.000001) / 100;
       description.textContent = label + " · " + duration.toFixed(2) + " 秒";
       volume.value = Math.round(mix.volume * 100);
       fadeIn.max = fadeOut.max = String(max);
       fadeIn.value = Math.min(max, mix.fadeIn).toFixed(2);
       fadeOut.value = Math.min(max, mix.fadeOut).toFixed(2);
+      bpm.disabled = tempoRow.hidden = assetId !== heartbeat.assetId;
+      bpm.value = mix.bpm ?? heartbeat.defaultBpm;
       feedback.hidden = true;
       showLevel();
       dialog.showModal();

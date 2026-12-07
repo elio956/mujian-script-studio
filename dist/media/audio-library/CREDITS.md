@@ -1,6 +1,6 @@
 # 幕间素材库 · 音频来源与授权
 
-这些条目保留来源、作者和许可。站内音频主要为 MP3，文件名按用途整理。原录音或音效的内容和时长随源文件版本保留，免提线路底噪额外使用带通和降电平处理。
+这些条目保留来源、作者和许可。站内音频主要为 MP3，文件名按用途整理。免提线路底噪使用带通和降电平处理，心跳的剪裁及循环处理见对应条目。
 
 - CC0 1.0 可复制、修改与商用。保留以下来源供查阅。 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
 - Oculus Audio Pack 01 由 Oculus VR, LLC 提供，采用 CC BY 4.0。使用这些声音发布作品时，附作者、来源和许可证链接，并说明转码、剪裁或调音等改变。 [上游署名说明](https://github.com/facebookincubator/Meta-open-sound/blob/main/corpora/oculus-audio-pack/ATTRIBUTION.md) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
@@ -11,6 +11,7 @@ Oculus 声音可用的署名文字：
 
 | 素材 | 作者 | 授权 | 来源与文件 |
 | --- | --- | --- | --- |
+| 心跳 | bart | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [原始来源](https://opengameart.org/content/heartbeat-sounds) · `heartbeat_fast_0.wav`。截取第一个双拍，转成单声道 PCM 并补静音作为 80 BPM 循环。 |
 | 触屏轻点 | Kenney | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [原始来源](https://kenney.nl/assets/interface-sounds) · [采用的文件](https://github.com/hipdiscovery/Free-Sound-Effects/blob/master/audio/kenney-interface/click_004.ogg) · `click_004.ogg` |
 | 私信提示 | Kenney | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [原始来源](https://kenney.nl/assets/interface-sounds) · [采用的文件](https://github.com/hipdiscovery/Free-Sound-Effects/blob/master/audio/kenney-interface/confirmation_001.ogg) · `confirmation_001.ogg` |
 | 界面返回 | Kenney | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [原始来源](https://kenney.nl/assets/interface-sounds) · [采用的文件](https://github.com/hipdiscovery/Free-Sound-Effects/blob/master/audio/kenney-interface/back_001.ogg) · `back_001.ogg` |

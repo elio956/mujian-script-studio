@@ -17,7 +17,7 @@
         !Number.isFinite(duration) || duration <= 0 || duration > maxSeconds) return null;
     const placement = { category, assetId, at, duration };
     if (value.mix && mediaCategories.has(category) && category !== "video") {
-      const mix = window.MujianAudioMixer.readClipMix(value.mix);
+      const mix = window.MujianAudioMixer.readClipMix(value.mix, assetId);
       if (mix) placement.mix = mix;
     }
     return placement;

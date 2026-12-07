@@ -360,6 +360,20 @@ window.STUDIO_CURATED_AUDIO = [
     "documentationUrl": "https://github.com/BrenoBertucci/Terrarium/blob/main/assets/audio/CREDITS.md"
   },
   {
+    "id": "stock-heartbeat",
+    "category": "ambience",
+    "name": "心跳",
+    "src": "./media/audio-library/heartbeat.wav",
+    "duration": 0.75,
+    "icon": "♥",
+    "description": "双拍心跳。试听为 80 BPM，选中时间轴片段可单独调节节奏。",
+    "author": "bart",
+    "license": "CC0 1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://opengameart.org/content/heartbeat-sounds",
+    "originalFile": "heartbeat_fast_0.wav"
+  },
+  {
     "id": "stock-outside-wind",
     "category": "ambience",
     "name": "连廊风声",

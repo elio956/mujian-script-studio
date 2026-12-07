@@ -161,6 +161,7 @@
   let avatarLibraryView;
   let database;
   const placementStore = window.MujianTimelinePlacements;
+  const heartbeatAudio = window.MujianHeartbeatAudio;
   const mediaStorage = window.MujianMediaStorage;
   const localFolder = window.MujianLocalMediaFolder;
   const customAvatars = new Map();
@@ -430,7 +431,7 @@
       if (!Number.isInteger(line) || line < 1 || line > lineCount || mixes.has(line) ||
           !AUDIO_FILTERS.has(type) || typeof assetId !== "string" ||
           !(STOCK_MEDIA.has(assetId) || USER_MEDIA_ID.test(assetId))) continue;
-      const settings = readClipMix(mix);
+      const settings = readClipMix(mix, assetId);
       if (settings) mixes.set(line, { type, assetId, mix: settings });
     }
     return mixes;
@@ -822,7 +823,9 @@
         if (media) {
           activeLoops.set(type, event);
           loops.push(event);
-          if (event.clipHold === undefined) playThrough = Math.max(playThrough, next + Math.min(media.duration, 2.5));
+          if (event.clipHold === undefined && media.id !== heartbeatAudio.assetId) {
+            playThrough = Math.max(playThrough, next + Math.min(media.duration, 2.5));
+          }
         } else activeLoops.delete(type);
         continue;
       }
@@ -852,8 +855,9 @@
       }
     }
     for (const event of loops) {
-      if (event.clipHold !== undefined) {
-        playThrough = Math.max(playThrough, Math.min(event.at + event.clipHold, event.stopAt ?? Infinity));
+      const hold = event.clipHold ?? (event.media.id === heartbeatAudio.assetId ? heartbeatAudio.defaultClipLength : undefined);
+      if (hold !== undefined) {
+        playThrough = Math.max(playThrough, Math.min(event.at + hold, event.stopAt ?? Infinity));
       }
     }
     const duration = Math.round((Math.max(next, playThrough, placementEnd) + 0.15) * 100) / 100;
@@ -1559,10 +1563,11 @@
     renderedCount = count;
   }
 
-  function removeAudio(audio) {
-    audio.pause();
-    audio.removeAttribute("src");
-    audio.remove();
+  function releaseAudioTrack({ element, pulse }) {
+    element.pause();
+    element.removeAttribute("src");
+    element.remove();
+    if (pulse) URL.revokeObjectURL(pulse.src);
   }
 
   function seekMedia(element, offset, duration, loop = false) {
@@ -1617,6 +1622,17 @@
     if (timeline.audioEvents.some((event) => event.type === "bgm" && event.media)) musicSignal.prepare();
   }
 
+  function heartbeatBpm(event) {
+    return event?.media?.id === heartbeatAudio.assetId ? event.mix?.bpm ?? heartbeatAudio.defaultBpm : undefined;
+  }
+
+  function preparePlaybackSounds() {
+    const tasks = [];
+    if (timeline.sendTimes.length) tasks.push(typingAudio.prepare());
+    if (timeline.audioEvents.some((event) => event.media?.id === heartbeatAudio.assetId)) tasks.push(heartbeatAudio.prepare());
+    return tasks.length ? Promise.all(tasks) : undefined;
+  }
+
   function syncSound(seek = false) {
     const desired = new Map();
     let duck = false;
@@ -1632,8 +1648,9 @@
       }
     }
     for (const [key, track] of playingAudio) {
-      if (desired.get(key) === track.event) continue;
-      removeAudio(track.element);
+      const event = desired.get(key);
+      if (event === track.event && heartbeatBpm(event) === track.bpm) continue;
+      releaseAudioTrack(track);
       playingAudio.delete(key);
     }
     for (const [key, event] of desired) {
@@ -1642,21 +1659,24 @@
         clipGain(event.mix, time - event.at, event.clipDuration);
       let track = playingAudio.get(key);
       if (!track) {
+        const bpm = heartbeatBpm(event);
+        const pulse = bpm === undefined ? undefined : heartbeatAudio.createLoop(bpm, event.clipDuration);
+        if (bpm !== undefined && bpm !== heartbeatAudio.defaultBpm && !pulse) continue;
         const element = node("audio");
         element.hidden = true;
         element.dataset.timelineTrack = event.type;
-        element.src = event.media.src;
+        element.src = pulse?.src ?? event.media.src;
         element.loop = Boolean(group.loop);
         element.volume = gain;
         document.body.append(element);
-        track = { element, event };
+        track = { element, event, bpm, pulse, sourceDuration: pulse?.duration ?? event.media.duration };
         playingAudio.set(key, track);
-        seekMedia(element, time - event.at, event.media.duration, group.loop);
+        seekMedia(element, time - event.at, track.sourceDuration, group.loop);
         element.play().catch(() => {});
       } else {
         if (track.element.volume !== gain) track.element.volume = gain;
         if (seek) {
-          seekMedia(track.element, time - event.at, event.media.duration, group.loop);
+          seekMedia(track.element, time - event.at, track.sourceDuration, group.loop);
           if (track.element.paused && !track.element.ended) track.element.play().catch(() => {});
         }
       }
@@ -1697,7 +1717,7 @@
       playbackGeneration++;
       typingAudio.stop();
       window.cancelAnimationFrame(animation);
-      for (const track of playingAudio.values()) removeAudio(track.element);
+      for (const track of playingAudio.values()) releaseAudioTrack(track);
       playingAudio.clear();
       syncMediaViewer(true, false);
       drawMusicIndicator();
@@ -1725,7 +1745,7 @@
       return;
     }
     if (!timeline.duration) return;
-    const soundsReady = timeline.sendTimes.length ? typingAudio.prepare() : undefined;
+    const soundsReady = preparePlaybackSounds();
     prepareMusicSignal();
     closeZoomEditor();
     manualEmoji = undefined;
@@ -1971,7 +1991,7 @@
     if (!event) return;
     const initialDraft = draft;
     clipAudioEditor.open({
-      label: event.media.name, duration: event.clipDuration, mix: event.mix, trigger: detail.trigger,
+      assetId: event.media.id, label: event.media.name, duration: event.clipDuration, mix: event.mix, trigger: detail.trigger,
       onSave(mix) {
         const target = mixableClip(detail);
         if (!target || videoExport || draft !== initialDraft || target.type !== event.type || target.media.id !== event.media.id) return false;
@@ -1996,7 +2016,8 @@
     const { category, id, at } = detail;
     const asset = placementAsset(category, id, timeline.assets);
     if (!asset) return;
-    const duration = asset.type === "image" ? CHAT_ASSET_HOLD : asset.media.duration;
+    const duration = asset.type === "image" ? CHAT_ASSET_HOLD
+      : id === heartbeatAudio.assetId ? heartbeatAudio.defaultClipLength : asset.media.duration;
     const placement = placementStore.create({ category, assetId: id, at: placementTime(at), duration });
     if (placement) savePlacements([...draft.placements, placement], placement.at);
   });
@@ -2164,6 +2185,7 @@
     if (previous.dialog?.open) previous.dialog.close();
     previous.dialog?.remove();
     previous.element.remove();
+    if (previous.pulse) URL.revokeObjectURL(previous.pulse.src);
     previous.button.textContent = previous.label;
     previous.button.setAttribute("aria-pressed", "false");
   }
@@ -2176,7 +2198,9 @@
     const isVideo = asset.category === "video";
     const label = isVideo ? "试播" : "试听";
     const element = node(isVideo ? "video" : "audio");
-    element.src = asset.src;
+    const isHeartbeat = asset.id === heartbeatAudio.assetId;
+    if (!isHeartbeat) element.src = asset.src;
+    element.loop = isHeartbeat;
     element.volume = draft.audioLevels[asset.category] ?? 0.7;
     const pending = { asset, button, element, label };
     audition = pending;
@@ -2204,12 +2228,24 @@
       document.body.append(element);
       element.addEventListener("ended", () => { if (audition === pending) stopAudition(); });
     }
-    element.play().catch(() => {
-      if (audition !== pending || isVideo) return;
-      stopAudition();
-      announcement = "无法播放该音频素材。";
-      setWarning();
-    });
+    function play() {
+      element.play().catch(() => {
+        if (audition !== pending || isVideo) return;
+        stopAudition();
+        announcement = "无法播放该音频素材。";
+        setWarning();
+      });
+    }
+    if (isHeartbeat) {
+      void heartbeatAudio.prepare().then(() => {
+        if (audition !== pending) return;
+        pending.pulse = heartbeatAudio.createLoop(heartbeatAudio.defaultBpm);
+        element.src = pending.pulse?.src ?? asset.src;
+        play();
+      });
+    } else {
+      play();
+    }
   }
 
   function assetButton(label, visual, onInsert, previewImage) {
@@ -2820,7 +2856,7 @@
       return;
     }
     const job = { phase: "requesting", previousTime: time };
-    const soundsReady = timeline.sendTimes.length ? typingAudio.prepare() : undefined;
+    const soundsReady = preparePlaybackSounds();
     prepareMusicSignal();
     videoExport = job;
     setPlaying(false);

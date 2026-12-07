@@ -78,7 +78,8 @@
 .clip-audio-dialog p { margin: 0; color: var(--muted); font-size: .85rem; overflow-wrap: anywhere; }
 .clip-audio-fades { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .clip-audio-fades label { display: grid; gap: 5px; font-size: .85rem; }
-.clip-audio-fades input {
+.clip-audio-bpm { display: grid; grid-template-columns: 1fr minmax(76px, 32%); align-items: center; gap: 12px; font-size: .85rem; }
+.clip-audio-dialog input[type="number"] {
   inline-size: 100%;
   min-inline-size: 0;
   padding: 7px 8px;

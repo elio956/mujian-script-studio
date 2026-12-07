@@ -7,7 +7,7 @@ const OFFLINE_ALLOWED = "/.mujian-offline-allowed";
 const RELEASE_PARAMETER = "mujian-shell";
 const CORE_FILES = new Set([
   "/app.js", "/audio-mixer.js", "/avatar-catalog.js", "/avatar-picker.js", "/curated-audio.js",
-  "/emoji-composer.js", "/image-library.js", "/image-zoom-editor.js", "/local-media-folder.js",
+  "/emoji-composer.js", "/heartbeat-audio.js", "/image-library.js", "/image-zoom-editor.js", "/local-media-folder.js",
   "/media-catalog.js", "/media-storage.js", "/media-viewer.js", "/music-signal.js", "/offline-start.js",
   "/phone-inbox.js", "/phone-notification-center.js", "/phone-surfaces.js", "/sender-picker.js",
   "/sticker-crop.js", "/sticker-resize.js", "/theme.js", "/timeline.js", "/timeline-placements.js",
@@ -19,9 +19,10 @@ const CORE_FILES = new Set([
   "/sticker-resize.css", "/studio.css", "/theme.css", "/timeline.css", "/workspace.css",
   "/vendor/wechat-online/preview.css",
 ]);
-const TYPING_AUDIO = new Set([
+const OFFLINE_AUDIO = new Set([
   "/media/audio-library/touch-click.mp3",
   "/media/audio-library/ios-message-sent.wav",
+  "/media/audio-library/heartbeat.wav",
 ]);
 
 function isStudio(url) {
@@ -46,10 +47,10 @@ async function precache() {
   const document = await fetch("/", { cache: "reload", redirect: "error" });
   if (!await isStudioDocument(document)) throw new Error("Offline studio document is unavailable.");
   const cache = await caches.open(CACHE_NAME);
-  await Promise.all([...CORE_FILES, ...TYPING_AUDIO].map(async (path) => {
+  await Promise.all([...CORE_FILES, ...OFFLINE_AUDIO].map(async (path) => {
     const response = await fetch(path, { cache: "reload", redirect: "error" });
     const type = response.headers.get("content-type") || "";
-    const expectedType = TYPING_AUDIO.has(path) ? "audio/" : path.endsWith(".css") ? "text/css" : "javascript";
+    const expectedType = OFFLINE_AUDIO.has(path) ? "audio/" : path.endsWith(".css") ? "text/css" : "javascript";
     if (response.status !== 200 || !type.includes(expectedType)) {
       throw new Error(`Offline studio asset is unavailable: ${path}`);
     }
@@ -106,7 +107,7 @@ async function handleCore(request, path) {
   return fetch(request);
 }
 
-async function handleTypingAudio(request, path) {
+async function handleOfflineAudio(request, path) {
   try {
     return await fetch(request);
   } catch (error) {
@@ -151,8 +152,8 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(navigate(request));
   } else if (url.origin === self.location.origin && CORE_FILES.has(url.pathname) && url.searchParams.get(RELEASE_PARAMETER) === RELEASE) {
     event.respondWith(handleCore(request, url.pathname));
-  } else if (url.origin === self.location.origin && !url.search && TYPING_AUDIO.has(url.pathname) && !request.headers.has("range")) {
-    event.respondWith(handleTypingAudio(request, url.pathname));
+  } else if (url.origin === self.location.origin && !url.search && OFFLINE_AUDIO.has(url.pathname) && !request.headers.has("range")) {
+    event.respondWith(handleOfflineAudio(request, url.pathname));
   } else if (request.destination === "image" && isStockImage(url)) {
     event.respondWith(handleStockImage(request, url.pathname));
   }
