@@ -360,6 +360,35 @@ window.STUDIO_CURATED_AUDIO = [
     "documentationUrl": "https://github.com/BrenoBertucci/Terrarium/blob/main/assets/audio/CREDITS.md"
   },
   {
+    "id": "stock-cat-fight",
+    "category": "ambience",
+    "name": "猫·炸毛嘶吼",
+    "src": "./media/audio-library/cat-fight.mp3",
+    "duration": 2.97,
+    "icon": "≈",
+    "description": "两只猫夜间打架时的尖厉嘶吼实录。",
+    "author": "Joseph SARDIN",
+    "license": "CC0 1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://lasonotheque.org/deux-chats-qui-se-battent-s0817.html",
+    "originalFile": "0817.flac"
+  },
+  {
+    "id": "stock-dog-snarl",
+    "category": "ambience",
+    "name": "狗·低吼猛吠",
+    "src": "./media/audio-library/dog-snarl.mp3",
+    "duration": 3.33,
+    "icon": "≈",
+    "description": "狗逼近时粗重的低吼和短促的猛吠。",
+    "author": "USC Optical Sound Effects Library · Craig Smith",
+    "license": "CC0 1.0",
+    "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "sourceUrl": "https://freesound.org/people/craigsmith/sounds/479633/",
+    "originalFile": "R01-63-Dog Snarling and Attacking.wav",
+    "documentationUrl": "https://archive.org/details/Red_Library_Animals_Dogs"
+  },
+  {
     "id": "stock-heartbeat",
     "category": "ambience",
     "name": "心跳",

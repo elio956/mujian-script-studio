@@ -11,6 +11,8 @@ Oculus 声音可用的署名文字：
 
 | 素材 | 作者 | 授权 | 来源与文件 |
 | --- | --- | --- | --- |
+| 猫·炸毛嘶吼 | Joseph SARDIN | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [LaSonothèque · Deux chats qui se battent](https://lasonotheque.org/deux-chats-qui-se-battent-s0817.html) · `0817.flac`。剪取 0.55–3.52 秒，滤除低频底噪、平滑首尾并调节电平后转成单声道 MP3。 |
+| 狗·低吼猛吠 | USC Optical Sound Effects Library，Craig Smith 数字化 | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [Internet Archive · Red Library: Animals Dogs](https://archive.org/details/Red_Library_Animals_Dogs) · [Freesound 单条档案](https://freesound.org/people/craigsmith/sounds/479633/) · `R01-63-Dog Snarling and Attacking.wav`。剪取 2.12–5.45 秒，滤除低频底噪、平滑首尾并调节电平后转成单声道 MP3。 |
 | 心跳 | bart | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [原始来源](https://opengameart.org/content/heartbeat-sounds) · `heartbeat_fast_0.wav`。截取第一个双拍，转成单声道 PCM 并补静音作为 80 BPM 循环。 |
 | 触屏轻点 | Kenney | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [原始来源](https://kenney.nl/assets/interface-sounds) · [采用的文件](https://github.com/hipdiscovery/Free-Sound-Effects/blob/master/audio/kenney-interface/click_004.ogg) · `click_004.ogg` |
 | 私信提示 | Kenney | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [原始来源](https://kenney.nl/assets/interface-sounds) · [采用的文件](https://github.com/hipdiscovery/Free-Sound-Effects/blob/master/audio/kenney-interface/confirmation_001.ogg) · `confirmation_001.ogg` |
