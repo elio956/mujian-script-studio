@@ -32,6 +32,17 @@ for (const entry of folders) {
   }
 }
 
+const handoff = path.join(client, "handoff");
+await mkdir(handoff, { recursive: true });
+for (const [source, output] of [
+  ["DESIGN.md", "design.txt"],
+  ["README.md", "guide.txt"],
+  ["CHANGELOG.md", "changes.txt"],
+  ["AGENTS.md", "instructions.txt"],
+]) {
+  await copyFile(path.join(project, source), path.join(handoff, output));
+}
+
 async function hashClientFiles(hash, relative = "") {
   const entries = await readdir(path.join(client, relative), { withFileTypes: true });
   for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name, "en"))) {

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>幕间 · 开发交接</title>
+  <style>
+    :root { color-scheme: light dark; font-family: system-ui, "Microsoft YaHei", sans-serif; }
+    body { margin: 0; background: #f2f5ed; color: #222c23; line-height: 1.65; }
+    main { width: min(100% - 2rem, 46rem); margin: 3rem auto; }
+    h1 { margin: .5rem 0; font-size: clamp(1.9rem, 5vw, 2.6rem); line-height: 1.2; }
+    h2 { margin: 2rem 0 .5rem; font-size: 1.25rem; }
+    nav { margin: 1.5rem 0; border-block: 1px solid #bcc9b6; }
+    nav a { display: block; padding-block: .8rem; }
+    nav a + a { border-top: 1px solid #cbd7c5; }
+    p { margin: .5rem 0; }
+    a { color: #245937; text-underline-offset: .2em; }
+    .prompt { padding: 1rem; background: #fff; border: 1px solid #bcc9b6; border-radius: .65rem; overflow-wrap: anywhere; }
+    @media (prefers-color-scheme: dark) {
+      body { background: #18231c; color: #ebf1e7; }
+      a { color: #bfe4a8; }
+      nav, nav a + a, .prompt { border-color: #4c6850; }
+      .prompt { background: #223127; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <a href="./">返回幕间工作台</a>
+    <h1>幕间开发交接</h1>
+    <p>在另一台设备用同一 ChatGPT 账号和工作区打开这份资料。两边的会话从同一个私有 Sites 项目读取和提交修改。</p>
+    <nav aria-label="交接资料">
+      <a href="./handoff/design.txt">设计理念、已确认的行为和改动边界</a>
+      <a href="./handoff/guide.txt">源码入口与本地验证</a>
+      <a href="./handoff/changes.txt">修改日志</a>
+      <a href="./handoff/instructions.txt">会话协作约定</a>
+    </nav>
+    <p>这里的日志随站点发布。开工前拉取云端源码，可以看到已经提交、尚待发布的改动。</p>
+    <h2>复制给新会话</h2>
+    <p class="prompt">请接手幕间工作台。用 Sites 技能打开原私有项目 appgprj_6b1333dcea908191ba5f5877740cf127，取回云端最新源码，先读 AGENTS.md、DESIGN.md、README.md 和 CHANGELOG.md。延续原会话确认的设计，只改我本次要求的部分。把每次修改和验证写入 CHANGELOG.md，随代码提交回同一个项目。</p>
+  </main>
+</body>
+</html>
+

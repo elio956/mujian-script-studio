@@ -1,0 +1,66 @@
+# 幕间开发交接
+
+幕间是给聊天短剧用的工作台。把剧本写成群聊、私信、附件和停顿，在手机预览里回放，沿时间轴安排节奏和声音，再从同一份时间轴导出视频。
+
+[打开工作台](https://mujian-script-studio.boiledolive3.chatgpt.site) · [在线交接](https://mujian-script-studio.boiledolive3.chatgpt.site/handoff.html) · [设计说明](DESIGN.md) · [修改日志](CHANGELOG.md) · [协作约定](AGENTS.md)
+
+## 换设备接手
+
+1. 在另一台设备登录同一个拥有幕间站点的 ChatGPT 账号和工作区。把在线交接链接发给新 Codex 会话。
+2. 新会话使用 **Sites** 技能，打开项目 `appgprj_6b1333dcea908191ba5f5877740cf127`。调用 `get_site` 核对身份及访问范围，申请源码凭据，在空目录或现有 checkout 用技能提供的 `site-workflow.mjs` 取回 `main`。后续在助手返回的目录工作。
+3. 先读 `AGENTS.md`、`DESIGN.md`、本页和 `CHANGELOG.md`。用 `git log -8 --oneline` 看近期提交。有上次的提交时，用 `git diff <上次提交>..HEAD` 看这次拉到的变化。通过 Sites 的 `list_site_versions` 和部署状态核对已经上线的提交。
+4. 修改和验证后，把说明写到 `CHANGELOG.md` 顶部，随源码提交并推送到同一个项目。按 Sites 私有发布流程部署需要上线的变更。遇到另一会话先推送时，合并两边的修改再验证和发布。
+
+云端 Git 记录已提交的源码及差异，`CHANGELOG.md` 说明每次改动的目的和结果。在线交接页显示随当前部署发布的日志。已提交、尚待发布的改动可通过源码仓库查看。两边的会话在下一次开始修改时按此流程取到最新内容。
+
+[设计说明](DESIGN.md) 收录了原会话确认的体验、决定这些行为的原因，以及接手后的改动和验收边界。
+
+## 从哪份代码改起
+
+| 要改的内容 | 入口 |
+| --- | --- |
+| 工作台结构、剧本格式、手机底部输入组件 | `dist/index.html`，全局布局和主题在 `dist/studio.css`、`dist/workspace.css`、`dist/theme.css` |
+| 剧本解析、事件调度、预览与导出共享时钟 | `dist/app.js` 的 `parse`、`scheduleScript`、`applyScript`、`draw`、`syncPlayback` |
+| 群聊样式和小表情 | `dist/phone-chat.css`、`dist/vendor/wechat-online/`、`dist/emoji-composer.js` |
+| 私信横幅、小窗、消息列表和通知中心 | `dist/phone-surfaces.js`、`dist/phone-inbox.js`、`dist/phone-notification-center.js` 及同名 CSS |
+| 打字和发送音 | `dist/app.js` 的 `prepareTyping`、`appendKeySounds`、`typingState`，以及 `dist/typing-keys.js`、`dist/typing-audio.js` |
+| 时间轴绘制、重叠片段、拖动和双向定位 | `dist/timeline.js`、`dist/timeline-placements.js`，以及 `dist/app.js` 的时间轴事件处理 |
+| 素材导入、分类、排序、重命名和头像 | `dist/app.js` 的素材处理，`dist/image-library.js`、`dist/avatar-picker.js`、`dist/media-catalog.js` |
+| 图片、视频查看和局部放大 | `dist/media-viewer.js`、`dist/image-zoom-editor.js`、`dist/app.js` 的 `syncMediaViewer` |
+| 音量、音乐音浪、视频录制 | `dist/audio-mixer.js`、`dist/music-signal.js`、`dist/video-export.js`，录制从 `dist/app.js` 的 `exportVideo` 进入 |
+| 本机和云端素材、离线启动 | `dist/media-storage.js`、`dist/local-media-folder.js`、`dist/offline-worker.js`、`worker/index.mjs` |
+| 站点构建、交接页发布 | `.openai/hosting.json`、`scripts/build-site.mjs`、`dist/handoff.html` |
+
+## 剧本与存储
+
+实际写法以编辑器顶部「剧本格式」和 `dist/app.js` 的解析为准。可用内置站台图复现同一联系人收图、查看和回复的顺序。
+
+```text
+[群名] 夜班调度群
+[人数] 6
+[时间] 18:08
+小林：收到请回。
+我：马上。
+[私信] 小林：[图片] stock-platform-still
+[私信回复] 小林：<action:click> 小林：[图片] stock-platform-still
+[停顿] 1.5
+[私信回复] 小林：我看到了。
+```
+
+- **草稿**保存在当前浏览器。剧本、时长、放大、表情包尺寸和其他设置随「导出剧本」生成的 JSON 迁移。调整数据结构时测试现有 JSON 的导入和刷新复播。
+- **自定义素材**按浏览器 IndexedDB、本机授权文件夹、账号私有云备份的顺序读取。上传先存本机，后台用 `/api/media` 同步到 Sites 的 R2。授权文件夹按设备选择。用统一的素材 ID 将剧本、素材库和时间轴对应起来。
+- **视频**用桌面 Chrome 或 Edge 选择幕间当前标签页，开启标签页音频。播放从头开始，手机画面随时间轴录制。带键声时优先 WebM。验证动作或音效时用实际导出文件检查。
+
+## 本地验证和发布
+
+源码界面和脚本在 `dist/` 顶层。构建将客户端复制到 `dist/client/`，将 `worker/index.mjs` 复制到 `dist/server/index.js`，并将本交接和修改日志连同客户端一起发布。
+
+```sh
+node --check dist/app.js
+node scripts/build-site.mjs
+node --check dist/server/index.js
+python -m http.server 4173 --bind 127.0.0.1 --directory dist/client
+```
+
+静态预览可验证剧本解析、手机界面、时间轴和交接页。需要云素材时，在账号有权的 Sites 版本或带相同绑定的 Worker 环境核验。发布前按改动范围检查播放、跳转、刷新恢复及导出其中相关的入口，使用 Sites 源码工作流打包，再用返回的提交和归档发布到原私有项目。
+
