@@ -2,6 +2,7 @@
   const GROUP = "group";
   const MESSAGE_TYPES = new Set(["message", "privateMessage", "image", "sticker", "video", "voice"]);
   const BANNER_DURATION = 3;
+  const PRIVATE_ENTRY_DURATION = 0.22;
   const storyDate = new Intl.DateTimeFormat("zh-CN", {
     timeZone: "Asia/Shanghai", month: "long", day: "numeric", weekday: "long",
   }).format(new Date());
@@ -170,6 +171,8 @@
     let followsLatest = true;
     const read = new Map();
     const attachmentButtons = new WeakMap();
+    const privateRows = new WeakMap();
+    let enteringRows = new Set();
 
     function bounds(room, field) {
       return arrived(room[field], time);
@@ -245,11 +248,24 @@
       openQuick(record.id, false, status, record);
     }
 
+    function drawPrivateEntry(node, elapsed) {
+      const remaining = Math.max(0, 1 - elapsed / PRIVATE_ENTRY_DURATION) ** 3;
+      const value = remaining > 0 ? remaining.toFixed(3) : "";
+      if (node.style.getPropertyValue("--private-entry") !== value) {
+        if (value) node.style.setProperty("--private-entry", value);
+        else node.style.removeProperty("--private-entry");
+      }
+    }
+
     function drawBanner(record) {
+      if (record) drawPrivateEntry(banner, time - record.event.at);
       if (showing === record && (record || banner.hidden)) return;
       showing = record;
       banner.hidden = !record;
-      if (!record) return;
+      if (!record) {
+        banner.style.removeProperty("--private-entry");
+        return;
+      }
       const identity = avatar(record.sender);
       bannerAvatar.textContent = identity.label;
       if (identity.src) {
@@ -299,6 +315,10 @@
       for (let i = renderedCount; i < count; i++) {
         const event = room.records[i].event;
         const row = drawRow(event, model.assets);
+        if (event.type === "privateMessage" && !event.recipient) {
+          row.classList.add("phone-private-message");
+          privateRows.set(event, row);
+        }
         if (event.privateAttachment?.type === "image") {
           const target = row.querySelector("[data-chat-attachment]");
           if (target) attachmentButtons.set(event, target);
@@ -316,6 +336,27 @@
       expand.setAttribute("aria-label", panel.expanded ? "缩小会话" : "展开会话");
       expand.setAttribute("aria-pressed", String(panel.expanded));
       pinLatest();
+    }
+
+    function drawQuickEntries(panel) {
+      const room = panel && panel.id !== GROUP ? model.phoneHistory.rooms.get(panel.id) : undefined;
+      if (!room && !enteringRows.size) return;
+      const current = new Set();
+      if (room) {
+        for (let i = bounds(room, "incoming") - 1; i >= 0; i--) {
+          const { event } = room.incoming[i];
+          const elapsed = time - event.at;
+          if (elapsed >= PRIVATE_ENTRY_DURATION) break;
+          const row = privateRows.get(event);
+          if (!row?.isConnected) continue;
+          drawPrivateEntry(row, elapsed);
+          current.add(row);
+        }
+      }
+      for (const row of enteringRows) {
+        if (!current.has(row)) row.style.removeProperty("--private-entry");
+      }
+      enteringRows = current;
     }
 
     function drawInbox() {
@@ -387,6 +428,7 @@
 
       if (!(force || follow || currentClock !== previousClock || panel !== renderedQuick || showTyping !== !typingDock.hidden)) {
         if (showTyping) pinLatest();
+        drawQuickEntries(panel);
         return;
       }
       previousClock = currentClock;
@@ -412,6 +454,7 @@
         }
         drawQuick(panel, follow || openedPanel || typingOpened);
       }
+      drawQuickEntries(panel);
       if (showCenter) drawCenter(count);
       if (view === "inbox") drawInbox();
     }

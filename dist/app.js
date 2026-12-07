@@ -49,11 +49,13 @@
   const LEGACY_SONG_SIGNATURE = "59375815670_60d0_b1e0_caa5_58e278b483f05fd02701e17248f8a03e";
   const DEFAULT_MESSAGE_SOUNDS = {
     receive: { assetId: "stock-new-message", volume: 1 },
+    private: { assetId: "stock-ios-tri-tone", volume: 1 },
     send: { assetId: "stock-ios-message-sent", volume: 1 },
     typing: { assetId: "", volume: 0.35 },
     time: { assetId: "stock-ios-tri-tone", volume: 1 },
   };
-  const MESSAGE_SOUND_LABELS = { receive: "收到信息", send: "发出信息", typing: "打字声音", time: "时间标记" };
+  const MESSAGE_SOUND_LABELS = { receive: "收到信息", private: "收到私信", send: "发出信息",
+    typing: "打字声音", time: "时间标记" };
   const CHAT_SOUND_TYPES = new Set(["message", "privateMessage", "image", "sticker", "video", "voice"]);
   const STOCK_MEDIA = new Map([window.STUDIO_STOCK_MEDIA, window.STUDIO_CURATED_AUDIO]
     .filter(Array.isArray).flat()
@@ -870,6 +872,7 @@
       }
 
       const { type, text, speaker, media } = event;
+      const own = isOwn(speaker);
       const contact = event.privateContact ?? (type === "privateMessage" ? event.recipient ?? speaker : undefined);
       if (replyWindow && contact !== replyWindow.contact && type !== "sfx" && !MEDIA_GROUPS[type]?.loop) {
         replyWindow = undefined;
@@ -890,7 +893,7 @@
       }
 
       let sendAt;
-      if (isOwn(speaker) && (type === "message" || event.recipient || event.emojiParts || event.stickerPack)) {
+      if (own && (type === "message" || event.recipient || event.emojiParts || event.stickerPack)) {
         const keyboardOpen = previousMessage && previousMessage.recipient === event.recipient &&
           (previousMessage.typing || previousMessage.emojiComposition?.sheet === "keyboard");
         if (keyboardOpen) previousMessage.keepKeyboard = true;
@@ -913,7 +916,10 @@
       }
 
       if (type === "time") playSound("time", event.at);
-      else if (CHAT_SOUND_TYPES.has(type)) playSound(isOwn(speaker) ? "send" : "receive", sendAt ?? event.at);
+      else if (CHAT_SOUND_TYPES.has(type)) {
+        const kind = own ? "send" : type === "privateMessage" ? "private" : "receive";
+        playSound(kind, sendAt ?? event.at);
+      }
 
       if (MEDIA_GROUPS[type]?.loop) {
         const group = type === "song" ? "bgm" : type;
@@ -938,9 +944,7 @@
         }
         continue;
       }
-      const readLength = event.emojiParts?.reduce((sum, part) => sum + (part.emoji ? 1 : [...part.text].length), 0)
-        ?? [...(event.privateAttachment?.label ?? text)].length;
-      const defaultHold = type === "message" || type === "privateMessage" ? Math.min(5.8, 1.2 + readLength * 0.083)
+      const defaultHold = type === "message" || type === "privateMessage" ? (own ? 0.5 : 1)
         : type === "system" ? Math.min(4.6, 1.1 + [...text].length * 0.07)
         : type === "time" ? 0
         : type === "video" && !clickedVideos.has(event) ? media.duration + 0.2 : CHAT_ASSET_HOLD;

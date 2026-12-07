@@ -49,7 +49,6 @@
   font: inherit;
   box-shadow: 0 4px 18px #0918123d;
   cursor: pointer;
-  animation: phone-banner-enter 170ms ease-out both;
 }
 
 .phone-screen :is(.phone-message-banner, .phone-quick-chat)[hidden] { display: none; }
@@ -193,8 +192,16 @@
 .phone-screen .phone-notification-center { touch-action: none; }
 .phone-screen .phone-notification-list { touch-action: pan-y; }
 
-@keyframes phone-banner-enter {
-  from { opacity: 0; transform: translateY(-42%); }
+@media (prefers-reduced-motion: no-preference) {
+  .phone-screen .phone-message-banner {
+    opacity: calc(1 - var(--private-entry, 0));
+    transform: translateY(calc(-54% * var(--private-entry, 0)));
+  }
+
+  .phone-screen .phone-quick-chat .phone-private-message {
+    opacity: calc(1 - var(--private-entry, 0));
+    transform: translateY(calc(8px * var(--private-entry, 0)));
+  }
 }
 
 @keyframes phone-quick-chat-enter {
