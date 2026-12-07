@@ -40,7 +40,9 @@ for (const [source, output] of [
   ["CHANGELOG.md", "changes.txt"],
   ["AGENTS.md", "instructions.txt"],
 ]) {
-  await copyFile(path.join(project, source), path.join(handoff, output));
+  // Static .txt responses can omit a charset. Mark these documents as UTF-8 for browser navigation.
+  const document = await readFile(path.join(project, source), "utf8");
+  await writeFile(path.join(handoff, output), "\uFEFF" + document.replace(/^\uFEFF/, ""));
 }
 
 async function hashClientFiles(hash, relative = "") {
