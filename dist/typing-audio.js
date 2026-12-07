@@ -1,7 +1,6 @@
 (() => {
   "use strict";
 
-  const samplePath = "./media/audio-library/ios-message-sent.wav";
   const lookahead = 0.12;
   const lateTolerance = 0.05;
   const prepareTimeout = 1900;
@@ -19,7 +18,7 @@
     let high = cues.length;
     while (low < high) {
       const index = low + Math.floor((high - low) / 2);
-      if (cues[index] < time) low = index + 1;
+      if (cues[index].at < time) low = index + 1;
       else high = index;
     }
     return low;
@@ -29,33 +28,34 @@
     let context;
     let output;
     let connected = false;
-    let loading;
     let volume = 1;
     let sequence;
     let cursor = 0;
     let lastTime;
     let lastAudioTime;
     let wasRunning = false;
-    let buffer;
+    const buffers = new Map();
+    const loading = new Map();
     const sources = new Set();
 
-    function load() {
-      if (loading) return loading;
-      if (buffer) return Promise.resolve();
+    function load(path) {
+      if (loading.has(path)) return loading.get(path);
+      if (buffers.has(path)) return Promise.resolve();
       const controller = new AbortController();
-      const decode = fetch(samplePath, { signal: controller.signal }).then(async response => {
+      const decode = fetch(path, { signal: controller.signal }).then(async response => {
         if (!response.ok) return;
         const decoded = await context.decodeAudioData(await response.arrayBuffer());
-        if (!controller.signal.aborted) buffer = decoded;
+        if (!controller.signal.aborted) buffers.set(path, decoded);
       });
-      loading = withinPreparationTime(decode).catch(() => undefined).finally(() => {
+      const task = withinPreparationTime(decode).catch(() => undefined).finally(() => {
         controller.abort();
-        loading = undefined;
+        loading.delete(path);
       });
-      return loading;
+      loading.set(path, task);
+      return task;
     }
 
-    function prepare() {
+    function prepare(cues) {
       try {
         if (!context) {
           const AudioContextType = window.AudioContext ?? window.webkitAudioContext;
@@ -64,19 +64,21 @@
           output = context.createGain();
           output.gain.value = volume;
         }
+        const paths = new Set(cues.map((cue) => cue.src));
+        for (const path of buffers.keys()) if (!paths.has(path)) buffers.delete(path);
         const resume = context.state === "running" ? Promise.resolve() : context.resume();
-        return withinPreparationTime(Promise.allSettled([resume, load()])).then(() =>
-          context.state === "running" && Boolean(buffer));
+        return withinPreparationTime(Promise.allSettled([resume, ...Array.from(paths, load)]));
       } catch {
         return Promise.resolve(false);
       }
     }
 
     function cancelSources() {
-      for (const source of sources) {
+      for (const { source, gain } of sources) {
         source.onended = null;
         source.stop();
         source.disconnect();
+        gain.disconnect();
       }
       sources.clear();
     }
@@ -98,18 +100,22 @@
       if (output) output.gain.value = volume;
     }
 
-    function schedule(at) {
+    function schedule(at, buffer, level) {
       if (!connected) {
         output.connect(context.destination);
         connected = true;
       }
       const source = context.createBufferSource();
+      const gain = context.createGain();
+      gain.gain.value = level;
       source.buffer = buffer;
-      source.connect(output);
-      sources.add(source);
+      source.connect(gain).connect(output);
+      const scheduled = { source, gain };
+      sources.add(scheduled);
       source.onended = () => {
-        sources.delete(source);
+        sources.delete(scheduled);
         source.disconnect();
+        gain.disconnect();
       };
       source.start(at);
     }
@@ -134,12 +140,13 @@
       if (!running) return;
 
       const until = time + lookahead;
-      while (cursor < cues.length && cues[cursor] <= until) {
-        const at = cues[cursor];
-        if (!buffer && loading && at >= time) break;
+      while (cursor < cues.length && cues[cursor].at <= until) {
+        const { at, src, volume } = cues[cursor];
+        const buffer = buffers.get(src);
+        if (!buffer && loading.has(src) && at >= time) break;
         cursor++;
         if (buffer && at >= time - lateTolerance) {
-          schedule(audioTime + Math.max(0, at - time));
+          schedule(audioTime + Math.max(0, at - time), buffer, volume);
         }
       }
     }

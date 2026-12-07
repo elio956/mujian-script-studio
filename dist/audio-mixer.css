@@ -91,7 +91,31 @@
 }
 .clip-audio-actions { display: flex; justify-content: end; gap: 8px; }
 
-@media (min-width: 641px) and (max-width: 760px) {
+.default-sounds-dialog { inline-size: min(440px, calc(100% - 28px)); }
+.default-sound-rows { display: grid; gap: 10px; }
+.default-sound-rows fieldset {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 7px 9px 5px;
+  min-inline-size: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.default-sound-rows legend { padding-inline: 4px; font-size: .86rem; font-weight: 650; }
+.default-sound-rows select {
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 32px;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--ink);
+  background: var(--inset, #f3f6ef);
+  font: inherit;
+}
+
+@media (min-width: 641px) and (max-width: 1000px) {
   .timeline-head:has(> .audio-mixer) {
     flex-wrap: wrap;
     padding-block-start: 8px;

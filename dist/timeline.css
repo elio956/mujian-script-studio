@@ -162,6 +162,11 @@
   --clip-border: #c8c2e1;
   --clip-ink: #4d4770;
 }
+.timeline-lane[data-lane="song"] {
+  --clip-bg: #d7e4f2;
+  --clip-border: #a1bbd8;
+  --clip-ink: #304f6d;
+}
 
 .timeline-lane-color {
   flex: 0 0 8px;
@@ -391,6 +396,11 @@
   --clip-bg: #403c55;
   --clip-border: #857da4;
   --clip-ink: #e9e5f2;
+}
+:root[data-theme="dark"] .timeline-lane[data-lane="song"] {
+  --clip-bg: #304757;
+  --clip-border: #779db9;
+  --clip-ink: #e2eff8;
 }
 
 @media (max-width: 640px) {

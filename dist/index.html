@@ -118,7 +118,7 @@
   </template>
 
   <main class="studio">
-    <div class="workspace">
+    <div class="workspace" id="workspace-panels">
       <section class="panel library-panel" id="library-panel" aria-labelledby="library-title">
         <header class="panel-head">
           <h2 id="library-title"><span class="heading-icon icon-library" aria-hidden="true"></span> 素材库</h2>
@@ -144,6 +144,7 @@
         </div>
         <div id="audio-filters" class="asset-tabs audio-filters" role="group" aria-label="音效筛选" hidden>
           <button type="button" data-audio-category="bgm" aria-pressed="false">背景音乐</button>
+          <button type="button" data-audio-category="song" aria-pressed="false">歌曲</button>
           <button type="button" data-audio-category="sfx" aria-pressed="true">提示音</button>
           <button type="button" data-audio-category="ambience" aria-pressed="false">环境音</button>
           <button type="button" data-audio-category="voice" aria-pressed="false">语音</button>
@@ -305,6 +306,9 @@
         </div>
       </section>
     </div>
+    <div class="workspace-divider workspace-height-divider" id="workspace-height-divider" role="separator" tabindex="0"
+      aria-label="调整工作区与时间轴的高度" aria-orientation="horizontal" aria-controls="workspace-panels timeline-panel"
+      title="上下拖动调整高度，双击恢复默认"></div>
     <section id="timeline-panel" class="panel timeline-panel" aria-labelledby="timeline-title">
       <header class="panel-head timeline-head">
         <h2 id="timeline-title">时间轴与素材轨道</h2>
@@ -314,6 +318,7 @@
           title="删除选中的音频片段" disabled>删除音频</button>
         <button type="button" class="button button-small clip-audio-toggle" id="fullscreen-picture-settings"
           title="设置全屏图片的开始时间、时长、淡入和淡出" aria-haspopup="dialog" hidden>画面设置</button>
+        <button type="button" class="button button-small clip-audio-toggle" id="default-sounds" aria-haspopup="dialog">默认声音设置</button>
         <div class="typing-speed-control">
           <label for="typing-speed">打字速度</label>
           <input type="range" id="typing-speed" min="1" max="2" step="0.1" value="1.5" aria-valuetext="1.5倍">
@@ -328,6 +333,16 @@
       </header>
       <div id="timeline-tracks"></div>
     </section>
+    <dialog class="clip-audio-dialog default-sounds-dialog" id="default-sounds-dialog" aria-labelledby="default-sounds-title">
+      <form>
+        <header><h2 id="default-sounds-title">默认声音设置</h2></header>
+        <div class="default-sound-rows" data-sound-rows></div>
+        <div class="clip-audio-actions">
+          <button type="button" class="button button-light" data-cancel>取消</button>
+          <button type="submit" class="button button-solid">保存</button>
+        </div>
+      </form>
+    </dialog>
     <dialog class="clip-audio-dialog" id="clip-audio-dialog" aria-labelledby="clip-audio-title" aria-describedby="clip-audio-description">
       <form>
         <header>

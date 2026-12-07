@@ -88,3 +88,5 @@ Wyzowl 的 WAV、akx 的 WAV 和 dewdrop 中的水滴 WAV 已转为 MP3。deadro
 ## iOS 原声参考
 
 「iOS 原声参考 05 发送消息」用于个人学习和创作对照。音频版权归 Apple Inc.。归档仓库的 MIT 许可适用于归档工具和索引。站内 `ios-message-sent.wav` 与原有素材库 WAV 文件字节一致，取自 `Sent Message.caf` 的浏览器兼容版本。 [源文件](https://github.com/rob-paprocki/iOS-System-Sounds/blob/335171c0895f1147ca6aa222ce8caa65b60c2900/Current/UI%20Sounds/iPhone/Sent%20Message.caf) · [归档方版权说明](https://github.com/rob-paprocki/iOS-System-Sounds/blob/335171c0895f1147ca6aa222ce8caa65b60c2900/NOTICE.md#audio-files-apple-incs-copyright)
+
+「iOS 原声参考 06 经典三全音 Tri-tone」沿用素材库中 `SMS Received 1.caf` 的 0.9 秒 WAV，音频版权归 Apple Inc.。 [源文件](https://github.com/rob-paprocki/iOS-System-Sounds/blob/335171c0895f1147ca6aa222ce8caa65b60c2900/Current/UI%20Sounds/iPhone/SMS%20Received%201.caf) · [归档方版权说明](https://github.com/rob-paprocki/iOS-System-Sounds/blob/335171c0895f1147ca6aa222ce8caa65b60c2900/NOTICE.md#audio-files-apple-incs-copyright)

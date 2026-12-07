@@ -3,6 +3,7 @@
 
   const groups = [
     ["bgm", "背景音乐"],
+    ["song", "歌曲"],
     ["ambience", "环境音"],
     ["sfx", "提示音"],
     ["voice", "角色语音"],
@@ -155,5 +156,69 @@
     return { open };
   }
 
-  window.MujianAudioMixer = { create, createClipEditor, readClipMix, clipGain };
+  function createDefaultsEditor(dialog, labels) {
+    const form = dialog.querySelector("form");
+    const container = form.querySelector("[data-sound-rows]");
+    let save;
+    const rows = new Map();
+
+    for (const [kind, label] of Object.entries(labels)) {
+      const field = document.createElement("fieldset");
+      field.dataset.soundKind = kind;
+      const legend = document.createElement("legend");
+      legend.textContent = label;
+      const select = document.createElement("select");
+      select.setAttribute("aria-label", `${label}音效`);
+      const volumeRow = document.createElement("div");
+      volumeRow.className = "audio-mixer-row";
+      const volumeLabel = document.createElement("label");
+      const volume = document.createElement("input");
+      volume.id = `default-sound-volume-${kind}`;
+      volume.type = "range";
+      volume.min = "0";
+      volume.max = "100";
+      volume.step = "1";
+      volume.setAttribute("aria-label", `${label}音量`);
+      volumeLabel.htmlFor = volume.id;
+      volumeLabel.textContent = "音量";
+      const output = document.createElement("output");
+      output.htmlFor = volume.id;
+      function showVolume() {
+        output.value = `${volume.value}%`;
+        volume.setAttribute("aria-valuetext", output.value);
+      }
+      volume.addEventListener("input", showVolume);
+      volumeRow.append(volumeLabel, volume, output);
+      field.append(legend, select, volumeRow);
+      container.append(field);
+      rows.set(kind, { select, volume, showVolume });
+    }
+
+    form.querySelector("[data-cancel]").addEventListener("click", () => dialog.close());
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      save(Object.fromEntries([...rows].map(([kind, { select, volume }]) =>
+        [kind, { assetId: select.value, volume: volume.valueAsNumber / 100 }])));
+      dialog.close();
+    });
+
+    function open(settings, assets, onSave) {
+      if (dialog.open) return;
+      save = onSave;
+      const ids = new Set(assets.map(({ id }) => id));
+      for (const [kind, { select, volume, showVolume }] of rows) {
+        const { assetId, volume: level } = settings[kind];
+        select.replaceChildren(new Option("静音", ""), ...assets.map(({ id, name }) => new Option(name, id)));
+        if (assetId && !ids.has(assetId)) select.add(new Option("已选素材暂不可用", assetId));
+        select.value = assetId;
+        volume.value = Math.round(level * 100);
+        showVolume();
+      }
+      dialog.showModal();
+    }
+
+    return { open };
+  }
+
+  window.MujianAudioMixer = { create, createClipEditor, createDefaultsEditor, readClipMix, clipGain };
 })();

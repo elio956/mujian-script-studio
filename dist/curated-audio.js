@@ -88,6 +88,19 @@ window.STUDIO_CURATED_AUDIO = [
     "originalFile": "Sent Message.caf"
   },
   {
+    "id": "stock-ios-tri-tone",
+    "category": "sfx",
+    "name": "iOS 原声参考 06 经典三全音 Tri-tone",
+    "src": "./media/audio-library/ios-tri-tone.wav",
+    "duration": 0.9,
+    "icon": "◉",
+    "author": "Apple Inc.",
+    "license": "Apple Inc. 版权所有，个人学习参考",
+    "licenseUrl": "https://github.com/rob-paprocki/iOS-System-Sounds/blob/335171c0895f1147ca6aa222ce8caa65b60c2900/NOTICE.md#audio-files-apple-incs-copyright",
+    "sourceUrl": "https://github.com/rob-paprocki/iOS-System-Sounds/blob/335171c0895f1147ca6aa222ce8caa65b60c2900/Current/UI%20Sounds/iPhone/SMS%20Received%201.caf",
+    "originalFile": "SMS Received 1.caf"
+  },
+  {
     "id": "stock-dm-confirmation",
     "category": "sfx",
     "name": "私信提示",

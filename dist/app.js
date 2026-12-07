@@ -36,14 +36,25 @@
   const USER_MEDIA_ID = /^usr-[a-z0-9_-]{1,60}$/i;
   const MEDIA_GROUPS = {
     bgm: { command: "音乐", label: "背景音乐", icon: "♫", gain: 0.25, loop: true },
+    song: { label: "歌曲", icon: "♪", gain: 0.25, loop: true },
     sfx: { command: "音效", label: "提示音效", icon: "◉", gain: 0.72 },
     ambience: { command: "环境声", label: "环境声", icon: "≈", gain: 0.36, loop: true },
     voice: { command: "语音", label: "角色语音", icon: "◖", gain: 0.82 },
     video: { command: "视频", label: "监控与镜头", icon: "▣", gain: 0.65 },
   };
-  const AUDIO_FILTERS = new Set(["bgm", "sfx", "ambience", "voice"]);
+  const AUDIO_FILTERS = new Set(["bgm", "song", "sfx", "ambience", "voice"]);
   const DEFAULT_AUDIO_LEVELS = Object.fromEntries([...AUDIO_FILTERS].map((type) => [type, MEDIA_GROUPS[type].gain]));
-  const MEDIA_COMMANDS = new Map(Object.entries(MEDIA_GROUPS).map(([kind, group]) => [group.command, kind]));
+  const MEDIA_COMMANDS = new Map(Object.entries(MEDIA_GROUPS).filter(([, group]) => group.command)
+    .map(([kind, group]) => [group.command, kind]));
+  const LEGACY_SONG_SIGNATURE = "59375815670_60d0_b1e0_caa5_58e278b483f05fd02701e17248f8a03e";
+  const DEFAULT_MESSAGE_SOUNDS = {
+    receive: { assetId: "stock-new-message", volume: 1 },
+    send: { assetId: "stock-ios-message-sent", volume: 1 },
+    typing: { assetId: "", volume: 0.35 },
+    time: { assetId: "stock-ios-tri-tone", volume: 1 },
+  };
+  const MESSAGE_SOUND_LABELS = { receive: "收到信息", send: "发出信息", typing: "打字声音", time: "时间标记" };
+  const CHAT_SOUND_TYPES = new Set(["message", "privateMessage", "image", "sticker", "video", "voice"]);
   const STOCK_MEDIA = new Map([window.STUDIO_STOCK_MEDIA, window.STUDIO_CURATED_AUDIO]
     .filter(Array.isArray).flat()
     .filter((item) => /^stock-[a-z0-9_-]+$/i.test(item?.id) &&
@@ -120,7 +131,7 @@
   const phoneMusic = get("phone-music");
   const musicBars = [...phoneMusic.querySelectorAll(".phone-music-bars > i")];
   const musicSignal = window.MujianMusicSignal.create();
-  const typingAudio = window.MujianTypingAudio.create();
+  const messageAudio = window.MujianTypingAudio.create();
   const idleMusicLevels = [0.3, 0.5, 0.7, 0.48, 0.31];
   const lineNumbers = get("line-numbers");
   const lineCount = get("line-count");
@@ -154,6 +165,7 @@
   let draft = {
     title: DEFAULT_TITLE, script: DEFAULT_SCRIPT, images: [], media: [], placements: [], hiddenStockAudio: new Set(),
     imageLibrary: { order: [], stock: new Map() }, pictureZooms: new Map(), audioLevels: { ...DEFAULT_AUDIO_LEVELS },
+    messageSounds: readMessageSounds(),
     stickerLibrary: { order: [], stock: new Map() }, avatarLibrary: { order: [], stock: new Map() }, stickerSizes: new Map(),
     wallpaper: { selected: "default", assets: [], library: { order: [], stock: new Map() } },
     avatars: new Map(), phoneTheme: "day",
@@ -199,6 +211,8 @@
   });
   const audioMixer = window.MujianAudioMixer.create(get("timeline-title"), { onChange: setAudioLevel });
   const clipAudioEditor = window.MujianAudioMixer.createClipEditor(get("clip-audio-dialog"));
+  const defaultsEditor = window.MujianAudioMixer.createDefaultsEditor(get("default-sounds-dialog"), MESSAGE_SOUND_LABELS);
+  get("default-sounds").addEventListener("click", openDefaultSounds);
   const { readClipMix, clipGain } = window.MujianAudioMixer;
   let videoExport;
   let activeView;
@@ -358,8 +372,21 @@
 
   function readAudioLevels(raw) {
     return Object.fromEntries([...AUDIO_FILTERS].map((type) => {
-      const level = raw?.[type];
+      const level = raw?.[type] ?? (type === "song" ? raw?.bgm : undefined);
       return [type, Number.isFinite(level) && level >= 0 && level <= 1 ? level : DEFAULT_AUDIO_LEVELS[type]];
+    }));
+  }
+
+  function readMessageSounds(raw) {
+    return Object.fromEntries(Object.entries(DEFAULT_MESSAGE_SOUNDS).map(([kind, defaults]) => {
+      const selected = raw?.[kind];
+      const id = selected?.assetId;
+      const valid = id === "" || STOCK_MEDIA.get(id)?.category === "sfx" || typeof id === "string" && USER_MEDIA_ID.test(id);
+      const volume = selected?.volume;
+      return [kind, {
+        assetId: valid ? id : defaults.assetId,
+        volume: Number.isFinite(volume) && volume >= 0 && volume <= 1 ? volume : defaults.volume,
+      }];
     }));
   }
 
@@ -468,13 +495,14 @@
     const pictureZooms = readPictureZooms(raw.pictureZooms, raw.script);
     const audioLevels = readAudioLevels(raw.audioLevels);
     const placements = placementStore.read(raw.placements);
+    const messageSounds = readMessageSounds(raw.messageSounds);
     const hiddenStockAudio = new Set((Array.isArray(raw.hiddenStockAudio) ? raw.hiddenStockAudio : [])
       .filter((id) => AUDIO_FILTERS.has(STOCK_MEDIA.get(id)?.category)));
-    return { title: raw.title, script: raw.script, images, imageLibrary, stickerLibrary, avatarLibrary, media, wallpaper, avatars, phoneTheme, typingSpeed, clipHolds, clipMixes, pictureZooms, stickerSizes, audioLevels, placements, hiddenStockAudio };
+    return { title: raw.title, script: raw.script, images, imageLibrary, stickerLibrary, avatarLibrary, media, wallpaper, avatars, phoneTheme, typingSpeed, clipHolds, clipMixes, pictureZooms, stickerSizes, audioLevels, placements, hiddenStockAudio, messageSounds };
   }
 
   function snapshot(source = draft) {
-    const { title, script, media, phoneTheme, typingSpeed, audioLevels, placements } = source;
+    const { title, script, media, phoneTheme, typingSpeed, audioLevels, placements, messageSounds } = source;
     const imageReference = ({ id, name, kind, data }) => ({ id, name, kind, data });
     const images = source.images.map(imageReference);
     const avatars = Array.from(source.avatars, ([speaker, value]) => AVATAR_ID.test(value)
@@ -492,7 +520,7 @@
     const pictureZooms = Array.from(source.pictureZooms, ([line, zoom]) => ({ line, ...zoom }));
     const stickerSizes = Array.from(source.stickerSizes, ([line, size]) => ({ line, ...size }));
     const hiddenStockAudio = [...source.hiddenStockAudio];
-    return { version: 2, title, script, images, imageLibrary, stickerLibrary, avatarLibrary, media, wallpaper, avatars, phoneTheme, typingSpeed, clipHolds, clipMixes, pictureZooms, stickerSizes, audioLevels, placements, hiddenStockAudio };
+    return { version: 2, title, script, images, imageLibrary, stickerLibrary, avatarLibrary, media, wallpaper, avatars, phoneTheme, typingSpeed, clipHolds, clipMixes, pictureZooms, stickerSizes, audioLevels, placements, hiddenStockAudio, messageSounds };
   }
 
   function openMediaDatabase() {
@@ -596,6 +624,15 @@
 
   function lookupMedia(id) {
     return STOCK_MEDIA.get(id) ?? (draft.media.includes(id) ? userMedia.get(id) : undefined);
+  }
+
+  function mediaTrack(asset) {
+    if (asset?.category === "bgm" && asset.name.toLowerCase().includes(LEGACY_SONG_SIGNATURE)) return "song";
+    return asset?.category;
+  }
+
+  function savedClipTypeMatches(saved, type) {
+    return saved === type || type === "song" && saved === "bgm";
   }
 
   async function loadMedia() {
@@ -773,16 +810,45 @@
     return { min: type === "time" ? 0 : MIN_CLIP_HOLD, max: Math.max(60, Math.ceil((media?.duration ?? 0) + 0.2)) };
   }
 
-  function scheduleScript(steps, clickedVideos, placementEnd) {
+  function scheduleScript(steps, clickedVideos, placementEnd, openingTime) {
     let next = 0.35;
     let playThrough = 0;
     const loops = [];
     const activeLoops = new Map();
     const compositions = [];
-    const sendTimes = [];
+    const soundCues = [];
+    const sounds = new Map();
+    for (const [kind, { assetId, volume }] of Object.entries(draft.messageSounds)) {
+      if (!assetId || volume === 0) continue;
+      const chosen = lookupMedia(assetId);
+      const asset = chosen?.category === "sfx" ? chosen : STOCK_MEDIA.get(DEFAULT_MESSAGE_SOUNDS[kind].assetId);
+      if (asset) sounds.set(kind, { src: asset.src, duration: asset.duration, volume });
+    }
     const replyWindows = [];
     let previousMessage;
     let replyWindow;
+
+    function playSound(kind, at) {
+      const sound = sounds.get(kind);
+      if (!sound) return;
+      soundCues.push({ at, src: sound.src, volume: sound.volume });
+      playThrough = Math.max(playThrough, at + sound.duration);
+    }
+
+    function playTypingSounds(event) {
+      if (!sounds.has("typing")) return;
+      const sequences = event.typing ? [event.typing] : event.emojiComposition.stages.flatMap(stage => stage.typing ? [stage.typing] : []);
+      let keyCount = 0;
+      for (const { steps, inputAt, speed } of sequences) {
+        let start = 0;
+        for (const { keys, end } of steps) {
+          for (let index = 0; index < keys.length; index++) {
+            if (keyCount++ % 2 === 0) playSound("typing", inputAt + (start + index * KEYSTROKE_TIME) / speed);
+          }
+          start = end;
+        }
+      }
+    }
 
     function showPrivateRoom(contact, start, end) {
       if (!replyWindow) {
@@ -793,6 +859,7 @@
       return replyWindow;
     }
 
+    if (openingTime) playSound("time", 0);
     for (const event of steps) {
       event.at = next;
       if (event.type === "pause") {
@@ -822,12 +889,12 @@
         continue;
       }
 
+      let sendAt;
       if (isOwn(speaker) && (type === "message" || event.recipient || event.emojiParts || event.stickerPack)) {
         const keyboardOpen = previousMessage && previousMessage.recipient === event.recipient &&
           (previousMessage.typing || previousMessage.emojiComposition?.sheet === "keyboard");
         if (keyboardOpen) previousMessage.keepKeyboard = true;
         event.typingStart = next;
-        let sendAt;
         if (event.emojiParts || event.stickerPack) {
           event.emojiComposition = prepareEmojiComposition(event.emojiParts, next, keyboardOpen, event.stickerPack);
           event.at = event.emojiComposition.end;
@@ -838,25 +905,27 @@
           event.at = sendAt + SEND_PRESS_TIME;
         }
         compositions.push(event);
-        sendTimes.push(sendAt);
-        const sendDuration = STOCK_MEDIA.get("stock-ios-message-sent")?.duration ?? 0;
-        playThrough = Math.max(playThrough, sendAt + sendDuration);
+        playTypingSounds(event);
         previousMessage = type === "message" || event.recipient ? event : undefined;
         next = event.at;
       } else if (!MEDIA_GROUPS[type]?.loop && type !== "sfx") {
         previousMessage = undefined;
       }
 
+      if (type === "time") playSound("time", event.at);
+      else if (CHAT_SOUND_TYPES.has(type)) playSound(isOwn(speaker) ? "send" : "receive", sendAt ?? event.at);
+
       if (MEDIA_GROUPS[type]?.loop) {
-        const previous = activeLoops.get(type);
+        const group = type === "song" ? "bgm" : type;
+        const previous = activeLoops.get(group);
         if (previous) previous.stopAt = next;
         if (media) {
-          activeLoops.set(type, event);
+          activeLoops.set(group, event);
           loops.push(event);
           if (event.clipHold === undefined && media.id !== heartbeatAudio.assetId) {
             playThrough = Math.max(playThrough, next + Math.min(media.duration, 2.5));
           }
-        } else activeLoops.delete(type);
+        } else activeLoops.delete(group);
         continue;
       }
       if (type === "voice" || type === "sfx") {
@@ -897,7 +966,7 @@
       const max = event.stopAt === undefined ? Math.min(MAX_LOOP_HOLD, Math.max(60, duration)) : available;
       if (max >= MIN_CLIP_HOLD) event.trim = { seconds: event.clipDuration, min: MIN_CLIP_HOLD, max };
     }
-    return { duration, compositions, sendTimes, replyWindows };
+    return { duration, compositions, soundCues, replyWindows };
   }
 
   function attachmentKey(speaker, type, id, contact) {
@@ -918,7 +987,8 @@
       if (category === imageCategory) return { type: "image", media: asset };
     } else if (Object.hasOwn(MEDIA_GROUPS, category)) {
       const media = lookupMedia(id);
-      if (media?.category === category) return { type: category, media };
+      const type = mediaTrack(media);
+      if (media && (type === category || media.category === category)) return { type, media };
     }
   }
 
@@ -988,7 +1058,7 @@
         else errors.push(`第 ${lineNumber} 行的停留需填写 ${min} 到 ${max} 秒。`);
       }
       const saved = draft.clipHolds.get(lineNumber);
-      if (saved?.type === type) {
+      if (saved && savedClipTypeMatches(saved.type, type)) {
         if (type === "viewMedia") event.savedViewHold = saved;
         else if (mediaAsset || !MEDIA_GROUPS[type]) {
           const { min, max } = holdRange(type, mediaAsset);
@@ -996,7 +1066,7 @@
         }
       }
       const savedMix = draft.clipMixes.get(lineNumber);
-      if (mediaAsset && savedMix?.assetId === text && savedMix.type === type) event.mix = savedMix.mix;
+      if (mediaAsset && savedMix?.assetId === text && savedClipTypeMatches(savedMix.type, type)) event.mix = savedMix.mix;
       const isMessage = type === "message" || type === "privateMessage";
       const parts = expression ? [{ text: emojiComposer.symbol(expression), emoji: expression }]
         : isMessage ? emojiComposer.split(text, emojiLookup) : [];
@@ -1175,8 +1245,9 @@
         } else if (MEDIA_COMMANDS.has(verb)) {
           const type = MEDIA_COMMANDS.get(verb);
           const asset = lookupMedia(value);
+          const track = mediaTrack(asset);
           if (value === "停止" && MEDIA_GROUPS[type].loop) add(type, value);
-          else if (asset?.category === type) add(type, value, actor, asset);
+          else if (track === type || type === "bgm" && track === "song") add(track, value, actor, asset);
           else if (value) errors.push(`第 ${index + 1} 行的${MEDIA_GROUPS[type].label}已不可用，请从素材库重新插入。`);
         } else {
           add("message", line, "我");
@@ -1195,8 +1266,9 @@
     }
     if (lines.length > MAX_LINES) errors.push(`预览会显示前 ${MAX_LINES} 行。`);
     const placed = compilePlacements(assets);
-    const schedule = events.length || placed.end
-      ? scheduleScript(steps, clickedVideos, placed.end) : { duration: 0, compositions: [], sendTimes: [], replyWindows: [] };
+    const hasOpeningTime = openingTimeLine !== undefined;
+    const schedule = events.length || placed.end || hasOpeningTime
+      ? scheduleScript(steps, clickedVideos, placed.end, hasOpeningTime) : { duration: 0, compositions: [], soundCues: [], replyWindows: [] };
     if (openingTimeLine !== undefined) {
       const openingTime = { type: "time", text: sceneTime, at: 0, line: openingTimeLine };
       events.unshift(openingTime);
@@ -1640,8 +1712,8 @@
   }
 
   function drawMusicIndicator() {
-    const clip = timeline?.audioEvents.findLast((event) => event.type === "bgm" && isAudioActive(event));
-    const track = running && clip ? playingAudio.get(clip.placementId ? clip : "bgm") : undefined;
+    const clip = timeline?.audioEvents.findLast((event) => event.type === "song" && isAudioActive(event));
+    const track = running && clip ? playingAudio.get(clip.placementId ? clip : clip.type) : undefined;
     if (!track) musicSignal.reset();
     if (!clip) {
       if (!phoneMusic.hidden) {
@@ -1652,7 +1724,7 @@
     }
 
     if (phoneMusic.hidden) phoneMusic.hidden = false;
-    const description = `背景音乐：${clip.media.name}`;
+    const description = `歌曲：${clip.media.name}`;
     if (phoneStatus.getAttribute("aria-description") !== description) {
       phoneStatus.setAttribute("aria-description", description);
     }
@@ -1665,7 +1737,7 @@
   }
 
   function prepareMusicSignal() {
-    if (timeline.audioEvents.some((event) => event.type === "bgm" && event.media)) musicSignal.prepare();
+    if (timeline.audioEvents.some((event) => event.type === "song" && event.media)) musicSignal.prepare();
   }
 
   function heartbeatBpm(event) {
@@ -1674,7 +1746,7 @@
 
   function preparePlayback() {
     const tasks = [];
-    if (timeline.sendTimes.length) tasks.push(typingAudio.prepare());
+    if (timeline.soundCues.length) tasks.push(messageAudio.prepare(timeline.soundCues));
     if (timeline.audioEvents.some((event) => event.media?.id === heartbeatAudio.assetId)) tasks.push(heartbeatAudio.prepare());
     if (timeline.fullscreenPictures.length) tasks.push(fullscreenMedia.prepare(timeline.fullscreenPictures));
     return tasks.length ? Promise.all(tasks) : undefined;
@@ -1733,15 +1805,30 @@
   function syncPlayback(seek = false) {
     if (!running) return;
     syncSound(seek);
-    typingAudio.sync(timeline.sendTimes, time, seek);
+    messageAudio.sync(timeline.soundCues, time, seek);
     drawMusicIndicator();
+  }
+
+  function openDefaultSounds() {
+    if (videoExport) return;
+    const selected = new Set(Object.values(draft.messageSounds).map(({ assetId }) => assetId));
+    const assets = [...STOCK_MEDIA.values(), ...userMedia.values()].filter(({ category, id }) =>
+      category === "sfx" && (STOCK_MEDIA.has(id) ? !draft.hiddenStockAudio.has(id) || selected.has(id) : draft.media.includes(id)));
+    defaultsEditor.open(draft.messageSounds, assets, (settings) => {
+      draft.messageSounds = readMessageSounds(settings);
+      const wasRunning = running;
+      applyScript(false, false, time);
+      if (wasRunning && time < timeline.duration - 0.03) toggle();
+      queueSave();
+      flush();
+    });
   }
 
   function setAudioLevel(category, level) {
     if (!AUDIO_FILTERS.has(category) || !Number.isFinite(level) || level < 0 || level > 1 ||
         draft.audioLevels[category] === level) return;
     draft.audioLevels[category] = level;
-    if (category === "sfx") typingAudio.setVolume(level);
+    if (category === "sfx") messageAudio.setVolume(level);
     if (audition?.asset.category === category) audition.element.volume = level;
     syncPlayback();
     queueSave();
@@ -1762,7 +1849,7 @@
     if (pauseIcon) pauseIcon.hidden = !state;
     if (!state) {
       playbackGeneration++;
-      typingAudio.stop();
+      messageAudio.stop();
       window.cancelAnimationFrame(animation);
       for (const track of playingAudio.values()) releaseAudioTrack(track);
       playingAudio.clear();
@@ -1773,7 +1860,7 @@
 
   function tick(now) {
     if (!running) return;
-    time = Math.min((now - playbackStart) / 1000, timeline.duration);
+    time = Math.min(Math.max(time, (now - playbackStart) / 1000), timeline.duration);
     draw();
     syncPlayback();
     if (videoExport?.phase === "recording" && videoExport.displayedSecond !== Math.floor(time)) {
@@ -1838,7 +1925,7 @@
     typingSpeedControl.setAttribute("aria-valuetext", `${draft.typingSpeed}倍`);
     typingSpeedValue.value = `${draft.typingSpeed.toFixed(1)}×`;
     audioMixer.setLevels(draft.audioLevels);
-    typingAudio.setVolume(draft.audioLevels.sfx);
+    messageAudio.setVolume(draft.audioLevels.sfx);
     if (assetTab === "avatars") updateAvatarSpeakers();
     syncGutter();
     setWarning();
@@ -2293,7 +2380,7 @@
     const isHeartbeat = asset.id === heartbeatAudio.assetId;
     if (!isHeartbeat) element.src = asset.src;
     element.loop = isHeartbeat;
-    element.volume = draft.audioLevels[asset.category] ?? 0.7;
+    element.volume = draft.audioLevels[mediaTrack(asset)] ?? 0.7;
     const pending = { asset, button, element, label };
     audition = pending;
     button.textContent = "停止";
@@ -2316,7 +2403,7 @@
       dialog.showModal();
     } else {
       element.hidden = true;
-      element.dataset.audition = asset.category;
+      element.dataset.audition = mediaTrack(asset);
       document.body.append(element);
       element.addEventListener("ended", () => { if (audition === pending) stopAudition(); });
     }
@@ -2456,17 +2543,20 @@
     userMedia.delete(id);
     draft.media = draft.media.filter((assetId) => assetId !== id);
     announcement = "";
-    savePlacements(draft.placements.filter((item) => item.category !== category || item.assetId !== id));
+    savePlacements(draft.placements.filter((item) => item.assetId !== id));
     drawGallery();
   }
 
   function mediaAssetCard(asset) {
-    const { category, id, name } = asset;
+    const { id, name } = asset;
+    const category = mediaTrack(asset);
     const group = MEDIA_GROUPS[category];
     const entry = node("div", "asset-item");
     entry.dataset.media = category;
     entry.dataset.assetId = id;
-    const tile = assetButton(name, asset.icon || group.icon, () => insertLine(`[${group.command}] ${id}`));
+    const tile = assetButton(name, asset.icon || group.icon, category === "song"
+      ? () => addTimelineAsset(category, id, time) : () => insertLine(`[${group.command}] ${id}`));
+    if (category === "song") tile.setAttribute("aria-label", `在播放头处添加歌曲 ${name}`);
     tile.draggable = true;
     tile.title = [tile.title, "拖到时间轴叠加", asset.description, [asset.author, asset.license].filter(Boolean).join(" · ")]
       .filter(Boolean).join("\n");
@@ -2636,7 +2726,8 @@
       : stickerCategory ? "内置 WeChat Online 表情，也可粘贴小表情图片。"
         : choosingImages ? "可粘贴或拖动排序。拖到「全屏图片」轨道可制作片头和插页。"
           : choosingWallpaper ? "可粘贴图片。点击卡片应用背景，右键改名，拖动排序。"
-            : choosingAudio ? "把音频拖到对应轨道，可以和对白或其他音频叠加。" : "";
+            : assetTab === "song" ? "点击歌曲添加到播放头，也可拖到歌曲轨道。"
+              : choosingAudio ? "把音频拖到对应轨道，可以和对白或其他音频叠加。" : "";
     for (const button of tabs.querySelectorAll("[data-assets]")) {
       button.setAttribute("aria-pressed", String(button.dataset.assets === (choosingAudio ? "audio" : assetTab)));
     }
@@ -2654,7 +2745,7 @@
       return;
     }
     const items = document.createDocumentFragment();
-    const stock = [...STOCK_MEDIA.values()].filter((item) => item.category === assetTab && !draft.hiddenStockAudio.has(item.id));
+    const stock = [...STOCK_MEDIA.values()].filter((item) => mediaTrack(item) === assetTab && !draft.hiddenStockAudio.has(item.id));
     const customMedia = draft.media.map((id) => userMedia.get(id)).filter(Boolean);
     if (assetTab === "emoji") {
       for (const { id, name, src } of timeline.emojiList) {
@@ -2680,7 +2771,7 @@
         items.append(mediaAssetCard(asset));
       }
     } else if (choosingAudio) {
-      for (const asset of [...stock, ...customMedia.filter((item) => item.category === assetTab)]) {
+      for (const asset of [...stock, ...customMedia.filter((item) => mediaTrack(item) === assetTab)]) {
         items.append(mediaAssetCard(asset));
       }
     }
@@ -3004,7 +3095,7 @@
     phoneScreen.scrollIntoView({ block: "center", inline: "nearest" });
     try {
       const { hasAudio } = await videoExporter.start({
-        preferWebM: timeline.sendTimes.length > 0 && draft.audioLevels.sfx > 0,
+        preferWebM: timeline.soundCues.length > 0 && draft.audioLevels.sfx > 0,
         async beforeRecord() {
           applyScript(false, true, 0);
           await playbackReady;
@@ -3077,6 +3168,7 @@
     await mediaLoad;
     const stored = snapshotForArchive();
     const used = new Set(stored.draft.script.match(/[a-z0-9_-]+/gi) ?? []);
+    for (const sound of Object.values(stored.draft.messageSounds)) used.add(sound.assetId);
     for (const item of stored.draft.placements) used.add(item.assetId);
     for (const avatar of stored.draft.avatars) used.add(avatar.assetId);
     used.add(stored.draft.wallpaper.selected);

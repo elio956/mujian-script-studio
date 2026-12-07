@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const categories = new Set(["images", "stickers", "emoji", "wallpaper", "avatars", "video", "bgm", "sfx", "ambience", "voice"]);
+  const categories = new Set(["images", "stickers", "emoji", "wallpaper", "avatars", "video", "bgm", "song", "sfx", "ambience", "voice"]);
   const idPattern = /^[a-z0-9][a-z0-9_-]{0,89}$/i;
   const mediaType = /^(?:image|audio|video)\//i;
   const cloudPath = "/api/media";

@@ -2,7 +2,7 @@
   "use strict";
 
   const visualCategories = new Set(["images", "stickers", "fullscreen"]);
-  const mediaCategories = new Set(["video", "bgm", "sfx", "ambience", "voice"]);
+  const mediaCategories = new Set(["video", "bgm", "song", "sfx", "ambience", "voice"]);
   const imageId = /^[a-z0-9_-]{1,65}$/i;
   const mediaId = /^(?:stock-[a-z0-9_-]{1,84}|usr-[a-z0-9_-]{1,60})$/i;
   const placementId = /^[a-z0-9_-]{1,80}$/i;

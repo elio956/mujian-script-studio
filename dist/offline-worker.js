@@ -20,6 +20,8 @@ const CORE_FILES = new Set([
   "/vendor/wechat-online/preview.css",
 ]);
 const OFFLINE_AUDIO = new Set([
+  "/media/new-message.mp3",
+  "/media/audio-library/ios-tri-tone.wav",
   "/media/audio-library/touch-click.mp3",
   "/media/audio-library/ios-message-sent.wav",
   "/media/audio-library/heartbeat.wav",

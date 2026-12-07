@@ -16,16 +16,17 @@
     { key: "voice", label: "角色语音", types: ["voice"] },
     { key: "sfx", label: "提示音", types: ["sfx"] },
     { key: "ambience", label: "环境声", types: ["ambience"] },
+    { key: "song", label: "歌曲", types: ["song"] },
     { key: "bgm", label: "背景音乐", types: ["bgm"] },
   ];
   const groupByType = new Map(groups.flatMap(group => group.types.map(type => [type, group.key])));
-  const loopTypes = new Set(["bgm", "ambience"]);
-  const audioTypes = new Set(["voice", "sfx", "ambience", "bgm"]);
+  const loopTypes = new Set(["bgm", "song", "ambience"]);
+  const audioTypes = new Set(["voice", "sfx", "ambience", "bgm", "song"]);
   const assetDragType = "application/x-mujian-timeline-asset";
   const audioClipboardType = "application/x-mujian-audio-clip";
   const assetLane = new Map([
     ["images", "visual"], ["stickers", "visual"], ["video", "visual"], ["fullscreen", "fullscreen"],
-    ["voice", "voice"], ["sfx", "sfx"], ["ambience", "ambience"], ["bgm", "bgm"],
+    ["voice", "voice"], ["sfx", "sfx"], ["ambience", "ambience"], ["bgm", "bgm"], ["song", "song"],
   ]);
   const clipRowHeight = 28;
   const markerWidth = 16;

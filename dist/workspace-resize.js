@@ -2,18 +2,25 @@
   "use strict";
 
   const storageKey = "mujian.workspace-widths.v1";
+  const heightStorageKey = "mujian.workspace-height.v1";
   const workspace = document.querySelector(".workspace");
+  const studio = workspace.closest(".studio");
+  const heightDivider = document.getElementById("workspace-height-divider");
   const panels = ["library", "preview", "editor"];
   const columns = panels.map((panel) => document.getElementById(`${panel}-panel`));
   const dividers = [...workspace.querySelectorAll("[data-workspace-divider]")];
   const desktop = window.matchMedia("(min-width: 841px)");
   let shares;
   let drag;
+  let preferredHeight;
+  let heightDrag;
 
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey));
     if (Array.isArray(saved) && saved.length === columns.length &&
         saved.every((value) => Number.isFinite(value) && value > 0 && value <= 1)) shares = saved;
+    const savedHeight = Number(localStorage.getItem(heightStorageKey));
+    if (savedHeight >= 320 && savedHeight <= 980) preferredHeight = savedHeight;
   } catch {
     // Resizing still works when browser preferences are unavailable.
   }
@@ -92,7 +99,7 @@
   applyLayout(shares);
   for (const [index, divider] of dividers.entries()) {
     divider.addEventListener("pointerdown", (event) => {
-      if (drag || !desktop.matches || !event.isPrimary || event.button !== 0) return;
+      if (drag || heightDrag || !desktop.matches || !event.isPrimary || event.button !== 0) return;
       divider.focus({ preventScroll: true });
       divider.setPointerCapture(event.pointerId);
       drag = { divider, pointerId: event.pointerId, start: event.clientX, previous: shares, layout: measurements() };
@@ -136,7 +143,102 @@
     });
   }
 
-  desktop.addEventListener("change", () => endDrag(false));
+  function heightLimits() {
+    const workspaceTop = workspace.getBoundingClientRect().top + window.scrollY;
+    const usable = window.innerHeight - workspaceTop - heightDivider.offsetHeight - 120;
+    return { min: 320, max: Math.min(980, Math.max(355, usable)) };
+  }
+
+  function applyHeight() {
+    if (!desktop.matches) return;
+    const { min, max } = heightLimits();
+    if (preferredHeight === undefined) studio.style.removeProperty("--workspace-custom-height");
+    else studio.style.setProperty("--workspace-custom-height", `${Math.round(Math.max(min, Math.min(max, preferredHeight)))}px`);
+    const actual = Math.round(workspace.getBoundingClientRect().height);
+    heightDivider.setAttribute("aria-valuemin", min);
+    heightDivider.setAttribute("aria-valuemax", Math.round(max));
+    heightDivider.setAttribute("aria-valuenow", actual);
+    heightDivider.setAttribute("aria-valuetext", `${actual} 像素`);
+  }
+
+  function storeHeight() {
+    try {
+      if (preferredHeight === undefined) localStorage.removeItem(heightStorageKey);
+      else localStorage.setItem(heightStorageKey, String(Math.round(preferredHeight)));
+    } catch {
+      // Keep the current height for this session.
+    }
+  }
+
+  function resizeHeight(value) {
+    const { min, max } = heightLimits();
+    preferredHeight = Math.max(min, Math.min(max, value));
+    applyHeight();
+  }
+
+  function endHeightDrag(commit) {
+    if (!heightDrag) return;
+    const { pointer, previous } = heightDrag;
+    heightDrag = undefined;
+    delete heightDivider.dataset.dragging;
+    delete studio.dataset.resizingHeight;
+    if (heightDivider.hasPointerCapture(pointer)) heightDivider.releasePointerCapture(pointer);
+    if (commit) storeHeight();
+    else {
+      preferredHeight = previous;
+      applyHeight();
+    }
+  }
+
+  function resetHeight() {
+    endHeightDrag(false);
+    preferredHeight = undefined;
+    applyHeight();
+    storeHeight();
+  }
+
+  heightDivider.addEventListener("pointerdown", (event) => {
+    if (drag || heightDrag || !desktop.matches || !event.isPrimary || event.button !== 0) return;
+    heightDivider.focus({ preventScroll: true });
+    heightDivider.setPointerCapture(event.pointerId);
+    heightDrag = { pointer: event.pointerId, start: event.clientY, height: workspace.getBoundingClientRect().height, previous: preferredHeight };
+    heightDivider.dataset.dragging = "";
+    studio.dataset.resizingHeight = "";
+    event.preventDefault();
+  });
+  heightDivider.addEventListener("pointermove", (event) => {
+    if (heightDrag?.pointer === event.pointerId) resizeHeight(heightDrag.height + event.clientY - heightDrag.start);
+  });
+  heightDivider.addEventListener("pointerup", (event) => {
+    if (heightDrag?.pointer === event.pointerId) endHeightDrag(true);
+  });
+  for (const type of ["pointercancel", "lostpointercapture"]) {
+    heightDivider.addEventListener(type, (event) => {
+      if (heightDrag?.pointer === event.pointerId) endHeightDrag(false);
+    });
+  }
+  heightDivider.addEventListener("dblclick", resetHeight);
+  heightDivider.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && heightDrag) endHeightDrag(false);
+    else if (event.key === "Enter") resetHeight();
+    else {
+      if (heightDrag || !["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+      const { min, max } = heightLimits();
+      const step = event.shiftKey ? 48 : 16;
+      const current = workspace.getBoundingClientRect().height;
+      resizeHeight(event.key === "Home" ? min : event.key === "End" ? max :
+        current + (event.key === "ArrowUp" ? -step : step));
+      storeHeight();
+    }
+    event.preventDefault();
+  });
+  desktop.addEventListener("change", () => {
+    endDrag(false);
+    endHeightDrag(false);
+    applyHeight();
+  });
+  window.addEventListener("resize", applyHeight);
+  applyHeight();
   const observer = new ResizeObserver(updateValues);
   for (const column of columns) observer.observe(column);
   updateValues();

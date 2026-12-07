@@ -412,6 +412,7 @@ button.line-number[aria-current="location"] {
 
 
 .asset-item[data-media="bgm"] .asset-visual { background: #ebebf6; border-color: #dfdff0; color: #4a4671; }
+.asset-item[data-media="song"] .asset-visual { background: #e0ebf7; border-color: #c6d9ed; color: #345c80; }
 .asset-item[data-media="sfx"] .asset-visual { background: #f4ebd7; border-color: #ede2c9; color: #765b30; }
 .asset-item[data-media="ambience"] .asset-visual { background: #e1edef; border-color: #d7e6e9; color: #416874; }
 .asset-item[data-media="voice"] .asset-visual { background: #ede7ef; border-color: #e4dce8; color: #695572; }
