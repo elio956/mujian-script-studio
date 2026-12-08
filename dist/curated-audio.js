@@ -34,15 +34,15 @@ window.STUDIO_CURATED_AUDIO = [
     "id": "stock-ambulance-siren",
     "category": "ambience",
     "name": "120 救护车警笛",
-    "src": "./media/audio-library/ambulance-siren.mp3",
+    "src": "./media/audio-library/ambulance-siren-pass-by.mp3",
     "duration": 9.4,
     "icon": "≈",
-    "description": "救护车的三音警笛实录，夹带轻微发动机声，可用于急救车出场。",
-    "author": "Joseph SARDIN",
+    "description": "救护车驶过时持续高低起伏的警笛实录。",
+    "author": "LanDub",
     "license": "CC0 1.0",
     "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
-    "sourceUrl": "https://lasonotheque.org/ambulance-sirene-1-moteur-s1465.html",
-    "originalFile": "1465.flac"
+    "sourceUrl": "https://freesound.org/people/LanDub/sounds/184623/",
+    "originalFile": "184623_3296721-hq.mp3"
   },
   {
     "id": "stock-outdoor-rain",
