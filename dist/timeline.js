@@ -11,7 +11,7 @@
 
   const groups = [
     { key: "fullscreen", label: "全屏图片", types: ["fullscreen"] },
-    { key: "talk", label: "对白与通知", types: ["message", "privateMessage", "notificationAction", "system", "time", "timestamp"] },
+    { key: "talk", label: "对白与通知", types: ["message", "privateMessage", "notificationAction", "clearChat", "system", "time", "timestamp"] },
     { key: "visual", label: "画面素材", types: ["image", "sticker", "video", "viewMedia"] },
     { key: "voice", label: "角色语音", types: ["voice"] },
     { key: "sfx", label: "提示音", types: ["sfx"] },
@@ -30,6 +30,7 @@
   ]);
   const clipRowHeight = 28;
   const markerWidth = 16;
+  const clearMarkerWidth = 34;
   const placementWidth = 18;
   const audioClipWidth = 26;
   const playheadSnapDistance = 6;
@@ -142,6 +143,7 @@
     }
     if (event.type === "time") return "时钟 " + event.text;
     if (event.type === "timestamp") return "时间分隔 " + event.text;
+    if (event.type === "clearChat") return event.privateContact ? event.text + " · " + event.privateContact : event.text;
     if (event.type === "system" || event.type === "notificationAction") return event.text;
     if (event.type === "sticker") return "表情 " + (event.caption || event.text);
     if (event.type === "image") return assets?.get(event.text)?.name || "图片";
@@ -194,7 +196,7 @@
       const opensViewer = event.type === "viewMedia";
       const start = opensViewer ? event.at : (event.typingStart ?? event.at);
       const clipDuration = event.clipDuration ??
-        (opensViewer || event.trim || event.type === "notificationAction" ? event.duration : undefined);
+        (opensViewer || event.trim || event.type === "notificationAction" || event.type === "clearChat" ? event.duration : undefined);
       const hasExplicitEnd = Number.isFinite(clipDuration);
       const trim = hasExplicitEnd ? event.trim : undefined;
       let end;
@@ -242,6 +244,7 @@
   function minimumClipWidth(clip) {
     if (canMix(clip)) return audioClipWidth;
     if (clip.type === "time") return markerWidth;
+    if (clip.type === "clearChat") return clearMarkerWidth;
     return clip.placementId ? placementWidth : 0;
   }
 
@@ -308,6 +311,7 @@
     control.setAttribute("aria-label", "定位到 " + timeText(clip.at) + " " + clip.label);
     control.style.left = clip.at / duration * 100 + "%";
     control.style.width = Math.max(0, clip.end - clip.at) / duration * 100 + "%";
+    if (clip.type === "clearChat") control.style.minInlineSize = `${clearMarkerWidth}px`;
     control.style.setProperty("--timeline-row-offset", rowOffset + "px");
     fragment.append(control);
     const handle = makeResizeHandle(clip, control);

@@ -17,6 +17,7 @@
   const ACTION_LINE = /^(?:(?:我|本人|me)\s*[:：]\s*)?<action:/i;
   const MEDIA_CLICK = /^(?:(?:我|本人|me)\s*[:：]\s*)?<action:click>\s*([^:：]{1,48})[:：]\s*(.+)$/i;
   const MEDIA_PRESS_TIME = 0.22;
+  const CHAT_CLEAR_TIME = 0.2;
   const ATTACHMENT_SEARCH_TIME = 0.85;
   const NOTIFICATION_SLIDE_TIME = 0.3;
   const NOTIFICATION_COMMANDS = new Map([
@@ -239,6 +240,7 @@
   let editingGroupDraft;
   let editingCountDraft;
   let renderedTimeline;
+  let renderedFirst = 0;
   let renderedCount = -1;
   let renderedTyping = IDLE_TYPING;
   let manualEmoji;
@@ -894,11 +896,11 @@
 
   function showsInGroupChat(event) {
     const { type } = event;
-    return type !== "viewMedia" && type !== "privateMessage" && type !== "notificationAction" &&
+    return type !== "viewMedia" && type !== "privateMessage" && type !== "notificationAction" && type !== "clearChat" &&
       (!Object.hasOwn(MEDIA_GROUPS, type) || type === "voice" || type === "video");
   }
 
-  function scheduleScript(steps, placementEnd, openingTime) {
+  function scheduleScript(steps, placementEnd, openingTime, errors) {
     let next = 0.35;
     let playThrough = 0;
     const loops = [];
@@ -918,6 +920,7 @@
     let coveredReply;
     let lastGroupRow;
     const lastPrivateRows = new Map();
+    const clearLines = new Map();
 
     function playSound(kind, at) {
       const sound = sounds.get(kind);
@@ -953,8 +956,13 @@
     if (openingTime) playSound("time", 0);
     for (const event of steps) {
       event.at = next;
-      if (event.type === "pause") {
+      if (event.type === "pause" || event.type === "clearChat") {
         previousMessage = undefined;
+        if (event.type === "clearChat") {
+          event.privateContact = (replyWindow ?? coveredReply)?.contact;
+          event.duration = CHAT_CLEAR_TIME;
+          clearLines.set(event.privateContact, event.line);
+        }
         next += event.duration;
         if (replyWindow) replyWindow.end = next;
         continue;
@@ -986,6 +994,17 @@
       const { type, text, speaker, media } = event;
       const own = isOwn(speaker);
       const contact = event.privateContact ?? (type === "privateMessage" ? event.recipient ?? speaker : undefined);
+      if (type === "viewMedia" && event.target.line < (clearLines.get(contact) ?? 0)) {
+        const label = attachmentKind(event.target) === "video" ? "视频" : "图片";
+        errors.push(`第 ${event.line} 行引用的${label}在清屏前发送。请在清屏后重新发送再查看。`);
+        event.skipped = true;
+        event.openAt = next;
+        event.duration = event.hold ?? 0;
+        previousMessage = undefined;
+        next += event.duration;
+        if (replyWindow) replyWindow.end = next;
+        continue;
+      }
       const receivesWhileInDirectChat = replyWindow?.page && type === "privateMessage" && !event.recipient;
       if (replyWindow && contact !== replyWindow.contact && type !== "sfx" && !MEDIA_GROUPS[type]?.loop && !receivesWhileInDirectChat) {
         replyWindow = undefined;
@@ -1355,6 +1374,9 @@
           } else {
             errors.push(`第 ${index + 1} 行需要写成 [时间] 02:11。`);
           }
+        } else if (verb === "清屏") {
+          if (value) errors.push(`第 ${lineNumber} 行请单独写 [清屏]。`);
+          else add("clearChat", "清屏");
         } else if (verb === "停顿") {
           const hold = value.match(SCRIPT_SECONDS);
           if (!hold || +hold[1] > 60) errors.push(`第 ${index + 1} 行的停顿请填写 0 到 60 秒。`);
@@ -1437,14 +1459,14 @@
     const placed = compilePlacements(assets);
     const hasOpeningTime = openingTimeLine !== undefined;
     const schedule = events.length || placed.end || hasOpeningTime
-      ? scheduleScript(steps, placed.end, hasOpeningTime) : { duration: 0, compositions: [], soundCues: [], replyWindows: [] };
+      ? scheduleScript(steps, placed.end, hasOpeningTime, errors) : { duration: 0, compositions: [], soundCues: [], replyWindows: [] };
     if (openingTimeLine !== undefined) {
       const openingTime = { type: "time", text: sceneTime, at: 0, line: openingTimeLine };
       events.unshift(openingTime);
       lineEvents.set(openingTimeLine, openingTime);
     }
     for (const view of views) {
-      if (view.savedViewHold && view.savedViewHold.baseline !== view.authoredHold) draft.clipHolds.delete(view.line);
+      if (!view.skipped && view.savedViewHold && view.savedViewHold.baseline !== view.authoredHold) draft.clipHolds.delete(view.line);
     }
     if (placed.events.length) {
       for (const event of placed.events) {
@@ -1455,11 +1477,19 @@
       events.sort((left, right) => left.at - right.at);
       audioEvents.sort((left, right) => left.at - right.at);
     }
-    const phoneHistory = window.MujianPhoneSurfaces.history(events, sceneTime, characterName, isOwn);
+    const playableEvents = events.filter(event => !event.skipped);
+    const clears = [];
+    for (const [index, event] of playableEvents.entries()) {
+      if (event.type !== "clearChat") continue;
+      if (!event.privateContact) event.nextGroupIndex = index + 1;
+      clears.push(event);
+    }
+    const phoneHistory = window.MujianPhoneSurfaces.history(playableEvents, sceneTime, characterName, isOwn);
     const avatarCharacters = [...new Set([...members, ...events
       .filter(event => event.type === "privateMessage").map(event => event.recipient ?? event.speaker)])];
     const notificationActions = events.filter(event => event.type === "notificationAction");
-    return { group, sceneTime, events, audioEvents, views, notificationActions, fullscreenPictures: placed.pictures, lineEvents, assets, phoneHistory, emojiList, emojiLookup, extraEmoji: [...extraEmoji.values()], errors,
+    return { group, sceneTime, events: playableEvents, audioEvents, views: views.filter(view => !view.skipped), clears,
+      notificationActions, fullscreenPictures: placed.pictures, lineEvents, assets, phoneHistory, emojiList, emojiLookup, extraEmoji: [...extraEmoji.values()], errors,
       characters: [...members], avatarCharacters, members: manualMemberCount ?? members.size, manualMemberCount, lines: lines.length,
       ...schedule };
   }
@@ -1844,27 +1874,31 @@
     const typingIndex = typingStepIndex(timeline.compositions, time, "at");
     const pending = timeline.compositions[typingIndex];
     const lastSent = timeline.compositions[typingIndex - 1];
-    const sent = lastSent?.replyWindow && time >= lastSent.replyWindow.end ? undefined : lastSent;
+    const clear = timeline.clears.findLast(event => event.at <= time);
+    const clearsComposer = lastSent && clear && lastSent.at <= clear.at;
+    const sent = clearsComposer || lastSent?.replyWindow && time >= lastSent.replyWindow.end ? undefined : lastSent;
     const typing = typingState(pending, sent);
     const composing = pending && time >= pending.typingStart ? pending : sent;
     const typingContact = typing.phase || typing.emojiPhase ? manualEmoji?.contact ?? composing?.recipient ?? "" : undefined;
     phoneSurfaces.update(timeline, time, count, mediaSeek, typingContact);
     const visibleContact = phoneSurfaces.composerContact();
     if (manualEmoji && visibleContact !== manualEmoji.contact) manualEmoji = undefined;
-    drawChat(follow, typingContact === visibleContact ? typing : IDLE_TYPING, count);
+    const first = timeline.clears.findLast(event => event.nextGroupIndex && event.at <= time)?.nextGroupIndex ?? 0;
+    drawChat(follow, typingContact === visibleContact ? typing : IDLE_TYPING, first, count);
     syncMediaViewer(mediaSeek, follow);
     fullscreenPictures.render(timeline.fullscreenPictures, time);
     if (!running) drawMusicIndicator();
   }
 
-  function drawChat(follow, typing, count) {
+  function drawChat(follow, typing, first, count) {
     if (draggingProgress === undefined) progress.value = String(time);
     progress.setAttribute("aria-valuetext", clock(time));
     const percent = timeline.duration ? (time / timeline.duration) * 100 : 0;
     progress.style.setProperty("--progress", `${percent}%`);
     currentTime.textContent = clock(time);
     window.MujianTimeline?.setTime(time);
-    const sameRows = renderedTimeline === timeline && renderedCount === count;
+    const samePage = renderedTimeline === timeline && first === renderedFirst;
+    const sameRows = samePage && renderedCount === count;
     const composerResizes = typing.progress !== renderedTyping.progress || typing.text !== renderedTyping.text ||
       Boolean(typing.phase) !== Boolean(renderedTyping.phase) || typing.emojiProgress !== renderedTyping.emojiProgress;
     if (sameRows && !composerResizes) {
@@ -1884,10 +1918,10 @@
     groupMeta.textContent = memberLabel;
     groupMeta.setAttribute("aria-label", `修改群人数，当前 ${timeline.members} 人`);
     groupRoom.dataset.memberLabel = memberLabel;
-    const appendOnly = renderedTimeline === timeline && renderedCount >= 0 && renderedCount <= count;
+    const appendOnly = samePage && renderedCount >= first && renderedCount <= count;
     if (!appendOnly) attachmentButtons.clear();
     const fragment = document.createDocumentFragment();
-    for (const event of timeline.events.slice(appendOnly ? renderedCount : 0, count)) {
+    for (const event of timeline.events.slice(appendOnly ? renderedCount : first, count)) {
       if (showsInGroupChat(event)) fragment.append(drawEvent(event, timeline.assets));
     }
     if (!fragment.childNodes.length && !timeline.events.length) {
@@ -1898,6 +1932,7 @@
     else messageRows.replaceChildren(fragment);
     if (rowsChanged || composerResizes) messages.scrollTop = follow || pinned ? messages.scrollHeight : previous;
     renderedTimeline = timeline;
+    renderedFirst = first;
     renderedCount = count;
   }
 
@@ -3756,7 +3791,7 @@
     wallpaperSlot = button.dataset.wallpaperSlot;
     drawGallery();
   });
-  const snippets = { message: "角色名：", notification: "[系统] ", pause: "[停顿] 2" };
+  const snippets = { message: "角色名：", notification: "[系统] ", pause: "[停顿] 2", clearChat: "[清屏]" };
   for (const button of document.querySelectorAll("[data-insert]")) {
     button.addEventListener("click", () => {
       const snippet = snippets[button.dataset.insert];

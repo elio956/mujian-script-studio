@@ -39,11 +39,15 @@
     let clock = sceneTime;
     for (const event of events) {
       if (event.type === "time") clock = event.text;
+      if (event.type === "clearChat" && event.privateContact) {
+        const room = rooms.get(`private:${event.privateContact}`);
+        if (room) room.clears.push({ event, first: room.records.length });
+      }
       if (!MESSAGE_TYPES.has(event.type)) continue;
       const sender = characterName(event.speaker);
       const contact = event.recipient ?? sender;
       const id = event.type === "privateMessage" ? `private:${contact}` : GROUP;
-      if (!rooms.has(id)) rooms.set(id, { records: [], incoming: [], sender: contact });
+      if (!rooms.has(id)) rooms.set(id, { records: [], incoming: [], clears: [], sender: contact });
       const room = rooms.get(id);
       const record = { id, event, sender, time: clock, preview: preview(event) };
       room.records.push(record);
@@ -192,6 +196,7 @@
     let renderedQuick;
     let renderedId;
     let renderedPage;
+    let renderedFirst = 0;
     let renderedCount = 0;
     let typingRoom;
     let composerDock;
@@ -351,14 +356,14 @@
     function drawQuick(panel, follow) {
       const room = model.phoneHistory.rooms.get(panel.id);
       const count = bounds(room, "records");
+      const clear = room.clears?.[bounds(room, "clears") - 1];
+      const first = clear?.first ?? 0;
       const changedRoom = renderedId !== panel.id || renderedPage !== panel.page;
+      const reset = changedRoom || first !== renderedFirst || renderedCount > count;
       const newReply = panel === reply && room.records.slice(renderedCount, count).some(record => record.event.recipient);
-      if (follow || changedRoom || newReply) followLatest(true);
-      if (changedRoom || renderedCount > count) {
-        renderedCount = 0;
-        rows.replaceChildren();
-      }
-      if (!renderedCount && count) rows.replaceChildren();
+      if (follow || reset || newReply) followLatest(true);
+      if (reset) renderedCount = first;
+      if (reset || renderedCount === first && count > first) rows.replaceChildren();
       const fragment = document.createDocumentFragment();
       for (let i = renderedCount; i < count; i++) {
         const { event, time: stamp } = room.records[i];
@@ -373,9 +378,10 @@
         fragment.append(row);
       }
       rows.append(fragment);
-      if (!count && !rows.hasChildNodes()) rows.append(element("p", "phone-quick-chat-empty", "还没有消息"));
+      if (!clear && !count && !rows.hasChildNodes()) rows.append(element("p", "phone-quick-chat-empty", "还没有消息"));
       renderedId = panel.id;
       renderedPage = panel.page;
+      renderedFirst = first;
       renderedCount = count;
       if (panel.page) {
         if (directTitle.textContent !== room.sender) directTitle.textContent = room.sender;
