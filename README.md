@@ -21,6 +21,7 @@
 | --- | --- |
 | 工作台结构、剧本格式、手机底部输入组件 | `dist/index.html`，全局布局和主题在 `dist/studio.css`、`dist/workspace.css`、`dist/theme.css` |
 | 剧本解析、事件调度、预览与导出共享时钟 | `dist/app.js` 的 `parse`、`scheduleScript`、`applyScript`、`draw`、`syncPlayback` |
+| 1080p 画布、MP4 导出与声音混合 | `dist/video-export.js`、`dist/typing-audio.js` 的 `capture` |
 | 群聊样式和小表情 | `dist/phone-chat.css`、`dist/vendor/wechat-online/`、`dist/emoji-composer.js` |
 | 私信横幅、小窗、消息列表和通知中心 | `dist/phone-surfaces.js`、`dist/phone-inbox.js`、`dist/phone-notification-center.js` 及同名 CSS |
 | 打字和发送音 | `dist/app.js` 的 `prepareTyping`、`typingState` 和 `scheduleScript`，以及 `dist/typing-keys.js`、`dist/typing-audio.js` |
@@ -64,7 +65,7 @@
 - **调整高度**可在电脑端拖动上方工作区和时间轴之间的横线。刷新会恢复上次高度，双击横线恢复默认。
 - **浏览时间轴**把鼠标放到时间轴上滚动，或拖动轨道底部的横向滚动条。播放时可同时浏览前后片段。点击时间标尺或拖动播放进度条可以跳到指定位置。
 - **心跳**在「素材库 → 音效 → 环境音」。把心跳拖到轨道，打开「片段音量」调节 40–180 BPM，默认 80 BPM。拖片段右缘改持续时间。每一拍包含一组「咚咚」。
-- **视频**用桌面 Chrome 或 Edge 选择幕间当前标签页，开启标签页音频。播放从头开始，手机画面随时间轴录制。带消息发送音时优先 WebM。验证动作或音效时用实际导出文件检查。
+- **视频**用更新后的桌面 Chrome 或 Edge 打开幕间，点顶栏「导出视频」。工作台从时间轴起点生成 1080×2340 竖屏 MP4（H.264／AAC），画质独立于预览大小。默认声音、各轨音量、淡入淡出和视频附件的声音一起写入。导出期间保持幕间标签页可见，完成后在浏览器下载记录中打开成片。
 
 ## 本地验证和发布
 

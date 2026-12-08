@@ -12,7 +12,7 @@ const CORE_FILES = new Set([
   "/phone-inbox.js", "/phone-notification-center.js", "/phone-surfaces.js", "/project-archives.js", "/sender-picker.js",
   "/sticker-crop.js", "/sticker-resize.js", "/theme.js", "/timeline.js", "/timeline-placements.js",
   "/typing-keys.js", "/typing-audio.js", "/video-export.js", "/workspace-resize.js",
-  "/vendor/pinyin-pro/index.js", "/vendor/wechat-online/components.js", "/vendor/wechat-online/emoji/manifest.js",
+  "/vendor/mediabunny/mediabunny.min.js", "/vendor/pinyin-pro/index.js", "/vendor/wechat-online/components.js", "/vendor/wechat-online/emoji/manifest.js",
   "/audio-mixer.css", "/avatar-picker.css", "/emoji-panel.css", "/fullscreen-pictures.css", "/image-library.css", "/image-zoom-editor.css",
   "/media-viewer.css", "/phone-chat-controls.css", "/phone-chat.css", "/phone-inbox.css", "/phone-music.css",
   "/phone-notification-center.css", "/phone-surfaces.css", "/project-archives.css", "/sender-picker.css", "/sticker-crop.css",

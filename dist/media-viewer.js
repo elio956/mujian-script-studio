@@ -46,7 +46,7 @@
     return position - origin * scale;
   }
 
-  function create(screen, { onClose } = {}) {
+  function create(screen, { onClose, connectVideoAudio } = {}) {
     const document = screen.ownerDocument;
     const viewer = document.createElement("section");
     viewer.className = "phone-media-viewer";
@@ -169,7 +169,7 @@
 
     function close() {
       if (!active) return;
-      const { media, focusBefore, inerted } = active;
+      const { media, focusBefore, inerted, disconnectAudio } = active;
       const restoreFocus = focusBefore?.isConnected && viewer.contains(document.activeElement);
       active = null;
       viewer.hidden = true;
@@ -182,6 +182,7 @@
       inerted?.forEach((element) => element.removeAttribute("inert"));
       if (media.localName === "video") {
         media.pause();
+        disconnectAudio?.();
         media.removeAttribute("src");
         media.load();
       }
@@ -263,6 +264,7 @@
         if (Number.isFinite(volume)) media.volume = Math.min(1, Math.max(0, volume));
         if (typeof poster === "string") media.poster = poster;
         if (mode === "scripted") {
+          session.disconnectAudio = connectVideoAudio?.(media);
           media.addEventListener("loadedmetadata", () => {
             if (active === session) syncVideo(session);
           });

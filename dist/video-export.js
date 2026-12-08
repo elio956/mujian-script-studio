@@ -1,248 +1,185 @@
 (() => {
   "use strict";
 
+  const WIDTH = 1080;
+  const HEIGHT = 2340;
   const FRAME_RATE = 30;
-
-  function cropBounds(target) {
-    const rect = target.getBoundingClientRect();
-    if (rect.width < 2 || rect.height < 2 || rect.left < -1 || rect.top < -1 ||
-        rect.right > window.innerWidth + 1 || rect.bottom > window.innerHeight + 1) {
-      throw new Error("请把手机预览完整放在可见区域内，再导出视频。");
-    }
-    return rect;
-  }
+  const MIME_TYPE = "video/mp4;codecs=avc1,mp4a.40.2";
 
   function stopTracks(stream) {
     for (const track of stream?.getTracks() ?? []) track.stop();
   }
 
-  function prepareCaptureHandle() {
-    const devices = navigator.mediaDevices;
-    if (!devices.setCaptureHandleConfig) return "";
-    const handle = crypto.randomUUID();
-    devices.setCaptureHandleConfig({
-      handle,
-      permittedOrigins: [location.origin],
+  function waitFor(job, promise, message, milliseconds = 6000) {
+    const { signal } = job.events;
+    return new Promise((resolve, reject) => {
+      signal.throwIfAborted();
+      const cancel = () => finish(reject, signal.reason);
+      const timer = setTimeout(() => finish(reject, new Error(message)), milliseconds);
+      function finish(callback, value) {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", cancel);
+        callback(value);
+      }
+      signal.addEventListener("abort", cancel, { once: true });
+      promise.then(value => finish(resolve, value), error => finish(reject, error));
     });
-    return handle;
   }
 
-  function isSelfCapture(track, handle) {
-    return Boolean(handle && track.getCaptureHandle?.()?.handle === handle);
-  }
-
-  async function regionalCrop(track, screen) {
-    if (!window.CropTarget?.fromElement || !track.cropTo) return false;
-    try {
-      await track.cropTo(await window.CropTarget.fromElement(screen));
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  async function canvasCrop(job, screen, onError) {
-    const video = document.createElement("video");
-    video.muted = true;
-    video.playsInline = true;
-    video.srcObject = new MediaStream(job.source.getVideoTracks());
-    job.cleanups.push(() => {
-      video.pause();
-      video.srcObject = null;
-    });
-    await video.play();
-    if (job.released) throw new Error("已取消导出。");
-
+  function mountPhone(screen) {
+    const phone = screen.closest(".phone");
     const canvas = document.createElement("canvas");
-    const context = canvas.getContext("2d", { alpha: false });
-    const bounds = cropBounds(screen);
-    const even = value => Math.max(2, Math.round(value / 2) * 2);
-    canvas.width = even(bounds.width * video.videoWidth / window.innerWidth);
-    canvas.height = even(bounds.height * video.videoHeight / window.innerHeight);
-
-    function paint() {
-      const rect = cropBounds(screen);
-      const scaleX = video.videoWidth / window.innerWidth;
-      const scaleY = video.videoHeight / window.innerHeight;
-      context.drawImage(video, rect.x * scaleX, rect.y * scaleY, rect.width * scaleX, rect.height * scaleY,
-        0, 0, canvas.width, canvas.height);
-    }
-
-    paint();
-    const stream = canvas.captureStream(FRAME_RATE);
-    job.canvasStream = stream;
-    let frameId;
-    function paintNext() {
-      try {
-        paint();
-        frameId = requestAnimationFrame(paintNext);
-      } catch (error) {
-        onError(error);
-      }
-    }
-    frameId = requestAnimationFrame(paintNext);
-    job.cleanups.push(() => cancelAnimationFrame(frameId));
-
-    return new MediaStream([...stream.getVideoTracks(), ...job.source.getAudioTracks()]);
+    canvas.className = "video-export-canvas";
+    canvas.width = WIDTH;
+    canvas.height = HEIGHT;
+    canvas.style.width = phone.getBoundingClientRect().width + "px";
+    canvas.setAttribute("content", "drawable");
+    const frame = document.createElement("div");
+    frame.className = "video-export-frame";
+    frame.setAttribute("drawable", "");
+    phone.before(canvas);
+    canvas.append(frame);
+    frame.append(phone);
+    return {
+      canvas,
+      frame,
+      restore() {
+        canvas.before(phone);
+        canvas.remove();
+      },
+    };
   }
 
-  function startRecorder(stream, preferWebM) {
-    const hasAudio = stream.getAudioTracks().length > 0;
-    const suffix = hasAudio ? ",mp4a.40.2" : "";
-    const mp4 = [`video/mp4;codecs=avc1${suffix}`, "video/mp4"];
-    const webm = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"];
-    const types = preferWebM && hasAudio ? [...webm, ...mp4] : [...mp4, ...webm];
-    for (const mimeType of types) {
-      if (!MediaRecorder.isTypeSupported(mimeType)) continue;
-      try {
-        const recorder = new MediaRecorder(stream, {
-          mimeType,
-          videoBitsPerSecond: 4000000,
-          audioBitsPerSecond: 128000,
-        });
-        recorder.start(1000);
-        return recorder;
-      } catch {
-        // Try the next container or codec on this browser.
+  async function makeSeekable(recording) {
+    const { BlobSource, BufferTarget, Conversion, Input, MP4, Mp4OutputFormat, Output } =
+      await import("./vendor/mediabunny/mediabunny.min.js");
+    const input = new Input({ source: new BlobSource(recording), formats: [MP4] });
+    const target = new BufferTarget();
+    const output = new Output({ target, format: new Mp4OutputFormat({ fastStart: "in-memory" }) });
+    try {
+      const video = await input.getPrimaryVideoTrack();
+      const audio = await input.getPrimaryAudioTrack();
+      if (!video || !audio || await video.getCodec() !== "avc" || await audio.getCodec() !== "aac" ||
+          await video.getCodedWidth() !== WIDTH || await video.getCodedHeight() !== HEIGHT) {
+        throw new Error("没有录到完整的高清画面或音轨，请重试。");
       }
-    }
-    throw new Error("当前浏览器无法编码视频。请尝试桌面版 Chrome 或 Edge。");
-  }
-
-  function captureError(error) {
-    switch (error?.name) {
-      case "NotAllowedError": return new Error("已取消共享。再次导出时请选择「此标签页」。");
-      case "InvalidStateError": return new Error("请在幕间标签页内直接点击导出，再选择「此标签页」。");
-      case "NotReadableError": return new Error("浏览器未能共享此标签页。请检查系统录屏权限后重试。");
-      default: return error;
+      const conversion = await Conversion.init({ input, output });
+      if (!conversion.isValid || conversion.discardedTracks.length) {
+        throw new Error("无法生成可拖动进度的 MP4，请重试。");
+      }
+      await conversion.execute();
+      if (!target.buffer?.byteLength) throw new Error("导出文件为空，请重试。");
+      return new Blob([target.buffer], { type: "video/mp4" });
+    } finally {
+      input.dispose();
+      if (output.state !== "finalized") await output.cancel().catch(() => {});
     }
   }
 
   function create(screen, { onInterruption } = {}) {
+    const available = typeof HTMLCanvasElement.prototype.requestPaint === "function" &&
+      "content" in HTMLCanvasElement.prototype &&
+      typeof CanvasRenderingContext2D.prototype.drawElementImage === "function" &&
+      typeof HTMLCanvasElement.prototype.captureStream === "function" &&
+      Boolean(window.MediaRecorder?.isTypeSupported(MIME_TYPE));
     let active;
-    const available = typeof navigator.mediaDevices?.getDisplayMedia === "function" &&
-      typeof window.MediaRecorder === "function";
 
-    function release(job) {
-      if (job.released) return;
-      job.released = true;
-      job.events.abort();
+    function release(job, error = new Error("已取消导出。")) {
+      if (active !== job) return;
+      active = undefined;
+      job.events.abort(error);
+      cancelAnimationFrame(job.animation);
       if (job.recorder && job.recorder.state !== "inactive") job.recorder.stop();
-      for (const clean of job.cleanups) clean();
-      stopTracks(job.canvasStream);
-      stopTracks(job.source);
-      if (active === job) {
-        active = undefined;
-        if (job.handle) navigator.mediaDevices.setCaptureHandleConfig({ permittedOrigins: [] });
-      }
+      stopTracks(job.stream);
+      job.stage?.restore();
     }
 
     function interrupt(job, error) {
       if (active !== job) return;
-      job.failStart?.(error);
-      release(job);
+      release(job, error);
       if (job.started) onInterruption?.(error);
     }
 
-    async function start({ beforeRecord, preferWebM = false } = {}) {
-      if (!available) throw new Error("请用桌面版 Chrome 或 Edge 打开幕间后导出视频。");
+    async function start({ beforeRecord, audioCapture }) {
+      if (!available) throw new Error("请更新桌面版 Chrome 或 Edge，再导出高清 MP4。");
       if (active) throw new Error("已有导出正在进行。");
-      cropBounds(screen);
-      const job = { cleanups: [], events: new AbortController(), chunks: [] };
+      const job = { events: new AbortController(), chunks: [] };
       active = job;
       try {
-        job.handle = prepareCaptureHandle();
-        const source = await navigator.mediaDevices.getDisplayMedia({
-          video: { displaySurface: "browser", frameRate: FRAME_RATE },
-          audio: true,
-          preferCurrentTab: true,
-          selfBrowserSurface: "include",
-          surfaceSwitching: "exclude",
-          monitorTypeSurfaces: "exclude",
-          systemAudio: "exclude",
-        });
-        if (active !== job) {
-          stopTracks(source);
-          throw new Error("已取消导出。");
-        }
-        job.source = source;
-        const track = source.getVideoTracks()[0];
-        if (track?.getSettings().displaySurface !== "browser") {
-          throw new Error("请共享当前幕间标签页，以便只录制手机预览。");
-        }
-        const verified = isSelfCapture(track, job.handle);
-        if (job.handle && track.getCaptureHandle && !verified) {
-          throw new Error("请选择当前幕间标签页。");
-        }
         const { signal } = job.events;
-        track.addEventListener("ended", () => {
-          interrupt(job, new Error("标签页共享已停止，请重新导出。"));
-        }, { once: true, signal });
-        if (verified) {
-          track.addEventListener("capturehandlechange", () => {
-            if (!isSelfCapture(track, job.handle)) interrupt(job, new Error("共享来源已切换，请重新导出。"));
-          }, { signal });
-        }
-        const cropped = await regionalCrop(track, screen);
-        if (active !== job) throw new Error("已取消导出。");
-        if (!cropped && !verified) throw new Error("这个浏览器无法定位当前标签页的手机预览，请使用桌面版 Chrome 或 Edge。");
-        const output = cropped ? source : await canvasCrop(job, screen, error => interrupt(job, error));
-        if (active !== job) throw new Error("已取消导出。");
-        await beforeRecord?.();
-        if (active !== job) throw new Error("已取消导出。");
+        document.addEventListener("visibilitychange", () => {
+          if (document.hidden) interrupt(job, new Error("标签页离开前台，导出已停止。请保持幕间标签页可见后重试。"));
+        }, { signal });
+        job.stage = mountPhone(screen);
+        const { canvas, frame } = job.stage;
+        const context = canvas.getContext("2d", { alpha: false });
+        if (!context) throw new Error("浏览器无法建立高清画布。");
 
-        job.hasAudio = output.getAudioTracks().length > 0;
-        const recorder = startRecorder(output, preferWebM);
+        let painted;
+        const firstFrame = new Promise(resolve => { painted = resolve; });
+        canvas.addEventListener("paint", () => {
+          try {
+            context.drawElementImage(frame, 0, 0, WIDTH, HEIGHT, { preserveElementGeometry: true });
+            painted();
+          } catch {
+            interrupt(job, new Error("浏览器无法绘制手机画面，请重试。"));
+          }
+        }, { signal });
+        function requestFrame() {
+          canvas.requestPaint();
+          job.animation = requestAnimationFrame(requestFrame);
+        }
+
+        await waitFor(job, Promise.all([beforeRecord?.(), audioCapture.ready]), "画面或声音准备超时，请重试。");
+        requestFrame();
+        await waitFor(job, firstFrame, "没有绘制到手机画面，请保持幕间标签页可见后重试。");
+        const picture = canvas.captureStream(FRAME_RATE);
+        job.stream = new MediaStream([...picture.getVideoTracks(), ...audioCapture.stream.getAudioTracks()]);
+        const recorder = new MediaRecorder(job.stream, {
+          mimeType: MIME_TYPE,
+          videoBitsPerSecond: 10000000,
+          audioBitsPerSecond: 192000,
+          videoKeyFrameIntervalDuration: 2000,
+        });
         job.recorder = recorder;
         recorder.addEventListener("dataavailable", event => {
-          if (event.data.size && !job.released) job.chunks.push(event.data);
+          if (event.data.size && !signal.aborted) job.chunks.push(event.data);
         });
-        job.finished = new Promise(resolve => {
-          recorder.addEventListener("stop", () => {
-            resolve();
-            if (!job.finalizing) interrupt(job, new Error("视频录制已停止，请重新导出。"));
-          }, { once: true });
-        });
-        recorder.addEventListener("error", () => interrupt(job, new Error("浏览器视频编码失败，请重新导出。")), { once: true });
-        await new Promise((resolve, reject) => {
-          job.failStart = reject;
-          recorder.addEventListener("start", resolve, { once: true });
-        });
-        job.failStart = undefined;
-        if (active !== job) throw new Error("已取消导出。");
+        recorder.addEventListener("error", () => interrupt(job, new Error("浏览器编码高清 MP4 失败，请重试。")),
+          { once: true, signal });
+        job.finished = new Promise(resolve => recorder.addEventListener("stop", resolve, { once: true }));
+        recorder.addEventListener("stop", () => {
+          if (!job.finalizing) interrupt(job, new Error("浏览器已停止视频编码，请重试。"));
+        }, { once: true, signal });
+        const started = new Promise(resolve => recorder.addEventListener("start", resolve, { once: true, signal }));
+        recorder.start(1000);
         job.started = true;
-        return { hasAudio: job.hasAudio, mimeType: recorder.mimeType };
+        // Start the timeline with the recorder request. The start event can wait for encoder output.
+        void waitFor(job, started, "浏览器未能开始高清 MP4 编码，请重试。")
+          .catch(error => interrupt(job, error));
       } catch (error) {
-        release(job);
-        throw captureError(error);
+        release(job, error);
+        throw error;
       }
     }
 
     async function stop() {
       const job = active;
-      if (!job?.started || job.finalizing) throw new Error("没有可以保存的录制。");
+      if (!job?.started || job.finalizing) throw new Error("没有可以保存的视频。");
       job.finalizing = true;
       try {
         job.recorder.stop();
-        await job.finished;
-        if (active !== job) throw new Error("视频导出已中断。");
-        const mimeType = job.recorder.mimeType || job.chunks[0]?.type || "video/webm";
-        const blob = new Blob(job.chunks, { type: mimeType });
-        if (!blob.size) throw new Error("浏览器没有录制到视频，请重新导出。");
-        return { blob, extension: mimeType.startsWith("video/mp4") ? "mp4" : "webm", hasAudio: job.hasAudio };
+        await waitFor(job, job.finished, "等待视频编码结束超时，请重试。", 15000);
+        const recording = new Blob(job.chunks, { type: "video/mp4" });
+        if (!recording.size) throw new Error("浏览器没有录到视频，请重试。");
+        release(job);
+        return await makeSeekable(recording);
       } finally {
         release(job);
       }
     }
 
-    function cancel() {
-      const job = active;
-      if (!job) return;
-      job.failStart?.(new Error("已取消导出。"));
-      release(job);
-    }
-
-    return { available, start, stop, cancel };
+    return { available, start, stop, cancel: () => active && release(active) };
   }
 
   window.MujianVideoExport = { create };

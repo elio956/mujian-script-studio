@@ -189,6 +189,7 @@
   const attachmentButtons = new Map();
   const attachmentForButton = new WeakMap();
   const mediaViewer = window.MujianMediaViewer.create(phoneScreen, {
+    connectVideoAudio: (media) => videoExport?.audioCapture?.connect(media),
     onClose({ key, mode }) {
       if (mode === "scripted") dismissedView = key;
       manualPictureView = undefined;
@@ -1685,8 +1686,9 @@
     renderedCount = count;
   }
 
-  function releaseAudioTrack({ element, pulse }) {
+  function releaseAudioTrack({ element, pulse, disconnectExportAudio }) {
     element.pause();
+    disconnectExportAudio?.();
     element.removeAttribute("src");
     element.remove();
     if (pulse) URL.revokeObjectURL(pulse.src);
@@ -1792,7 +1794,8 @@
         element.loop = Boolean(group.loop);
         element.volume = gain;
         document.body.append(element);
-        track = { element, event, bpm, pulse, sourceDuration: pulse?.duration ?? event.media.duration };
+        const disconnectExportAudio = videoExport?.audioCapture?.connect(element);
+        track = { element, event, bpm, pulse, sourceDuration: pulse?.duration ?? event.media.duration, disconnectExportAudio };
         playingAudio.set(key, track);
         seekMedia(element, time - event.at, track.sourceDuration, group.loop);
         element.play().catch(() => {});
@@ -1869,7 +1872,7 @@
     syncPlayback();
     if (videoExport?.phase === "recording" && videoExport.displayedSecond !== Math.floor(time)) {
       videoExport.displayedSecond = Math.floor(time);
-      showVideoExportStatus(`正在导出 ${clock(time)} / ${clock(timeline.duration)}${videoExport.hasAudio ? "" : " · 无音频"}`);
+      showVideoExportStatus(`正在导出高清 MP4 ${clock(time)} / ${clock(timeline.duration)} · 请保持此标签页可见`);
     }
     if (time >= timeline.duration) {
       setPlaying(false);
@@ -3046,27 +3049,26 @@
     videoExport = undefined;
     videoExporter.cancel();
     setPlaying(false);
+    mediaViewer.close();
+    job.audioCapture?.close();
     lockVideoExport(false);
     exportVideoButton.textContent = "导出视频";
     exportVideoButton.disabled = false;
     showVideoExportStatus(message);
-    if (restore) {
-      time = Math.min(job.previousTime, timeline.duration);
-      draw(true, true);
-    }
+    if (restore) time = Math.min(job.previousTime, timeline.duration);
+    draw(true, true);
   }
 
   async function finishVideoExport(job) {
     job.phase = "finishing";
     exportVideoButton.disabled = true;
     exportVideoButton.textContent = "正在保存";
-    showVideoExportStatus("录制完成，正在生成视频文件。");
+    showVideoExportStatus("正在生成可播放的高清 MP4。");
     try {
-      const { blob, extension, hasAudio } = await videoExporter.stop();
+      const blob = await videoExporter.stop();
       if (job !== videoExport) return;
-      downloadFile(blob, extension);
-      const label = extension.toUpperCase();
-      endVideoExport(job, hasAudio ? `${label} 视频已下载。` : `${label} 视频已下载。此次共享未包含标签页音频。`);
+      downloadFile(blob, "mp4");
+      endVideoExport(job, "高清 MP4 已下载。");
     } catch (error) {
       endVideoExport(job, error.message || "视频导出失败。", true);
     }
@@ -3074,7 +3076,7 @@
 
   async function exportVideo() {
     if (videoExport) {
-      if (videoExport.phase === "recording") endVideoExport(videoExport, "已取消视频导出。", true);
+      if (videoExport.phase !== "finishing") endVideoExport(videoExport, "已取消视频导出。", true);
       return;
     }
     if (!timeline.duration) {
@@ -3082,35 +3084,33 @@
       return;
     }
     if (!videoExporter.available) {
-      showVideoExportStatus("请用桌面版 Chrome 或 Edge 打开幕间，再导出视频。");
+      showVideoExportStatus("请用更新后的桌面 Chrome 或 Edge 导出高清 MP4。");
       return;
     }
-    const job = { phase: "requesting", previousTime: time };
-    const playbackReady = preparePlayback();
-    prepareMusicSignal();
+    const job = { phase: "preparing", previousTime: time };
     videoExport = job;
     setPlaying(false);
     closeZoomEditor();
+    mediaViewer.close();
+    manualPictureView = undefined;
     stopAudition();
     lockVideoExport(true);
-    exportVideoButton.disabled = true;
-    exportVideoButton.textContent = "等待共享";
-    showVideoExportStatus("请选择当前「幕间」标签页，并勾选共享标签页音频。");
-    phoneScreen.scrollIntoView({ block: "center", inline: "nearest" });
+    exportVideoButton.textContent = "取消导出";
+    showVideoExportStatus("正在准备高清 MP4。");
     try {
-      const { hasAudio } = await videoExporter.start({
-        preferWebM: timeline.soundCues.length > 0 && draft.audioLevels.sfx > 0,
+      job.audioCapture = messageAudio.capture();
+      prepareMusicSignal();
+      await videoExporter.start({
+        audioCapture: job.audioCapture,
         async beforeRecord() {
+          await mediaLoad;
+          if (job !== videoExport) return;
           applyScript(false, true, 0);
-          await playbackReady;
-          await new Promise((resolve) => window.requestAnimationFrame(resolve));
+          await preparePlayback();
         },
       });
       if (job !== videoExport) return;
       job.phase = "recording";
-      job.hasAudio = hasAudio;
-      exportVideoButton.disabled = false;
-      exportVideoButton.textContent = "取消导出";
       toggle();
     } catch (error) {
       endVideoExport(job, error.message || "视频导出失败。", true);

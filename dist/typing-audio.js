@@ -55,15 +55,56 @@
       return task;
     }
 
+    function ensureContext() {
+      if (context) return;
+      const AudioContextType = window.AudioContext ?? window.webkitAudioContext;
+      if (!AudioContextType) throw new Error("浏览器无法打开音频混音器。");
+      context = new AudioContextType();
+      output = context.createGain();
+      output.gain.value = volume;
+    }
+
+    function capture() {
+      ensureContext();
+      const ready = context.state === "running" ? Promise.resolve() : context.resume();
+      const destination = context.createMediaStreamDestination();
+      const silence = context.createConstantSource();
+      // Keep the AAC track running through quiet openings, pauses and gaps between clips.
+      silence.offset.value = 0;
+      silence.connect(destination);
+      silence.start();
+      output.connect(destination);
+      const sources = new Set();
+
+      function connect(media) {
+        const source = context.createMediaElementSource(media);
+        source.connect(destination);
+        source.connect(context.destination);
+        sources.add(source);
+        return () => {
+          sources.delete(source);
+          source.disconnect();
+        };
+      }
+
+      return {
+        ready,
+        stream: destination.stream,
+        connect,
+        close() {
+          output.disconnect(destination);
+          silence.stop();
+          silence.disconnect();
+          for (const source of sources) source.disconnect();
+          sources.clear();
+          for (const track of destination.stream.getTracks()) track.stop();
+        },
+      };
+    }
+
     function prepare(cues) {
       try {
-        if (!context) {
-          const AudioContextType = window.AudioContext ?? window.webkitAudioContext;
-          if (!AudioContextType) return Promise.resolve(false);
-          context = new AudioContextType();
-          output = context.createGain();
-          output.gain.value = volume;
-        }
+        ensureContext();
         const paths = new Set(cues.map((cue) => cue.src));
         for (const path of buffers.keys()) if (!paths.has(path)) buffers.delete(path);
         const resume = context.state === "running" ? Promise.resolve() : context.resume();
@@ -86,7 +127,7 @@
     function stop() {
       cancelSources();
       if (connected) {
-        output.disconnect();
+        output.disconnect(context.destination);
         connected = false;
       }
       sequence = lastTime = lastAudioTime = undefined;
@@ -151,7 +192,7 @@
       }
     }
 
-    return { prepare, sync, stop, setVolume };
+    return { prepare, sync, stop, setVolume, capture };
   }
 
   window.MujianTypingAudio = { create };
