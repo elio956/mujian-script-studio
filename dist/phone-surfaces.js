@@ -319,7 +319,7 @@
     }
 
     function pinLatest() {
-      if (!renderedQuick || !followsLatest && typingRoom !== renderedQuick.id) return;
+      if (log.hasAttribute("data-picture-search") || !renderedQuick || !followsLatest && typingRoom !== renderedQuick.id) return;
       const selected = renderedQuick.record?.event ?? renderedQuick.window?.target;
       if (selected && typingRoom !== renderedQuick.id) {
         const room = model.phoneHistory.rooms.get(renderedQuick.id);
@@ -567,7 +567,9 @@
       closeQuick();
     });
     log.addEventListener("scroll", () => {
-      if (renderedQuick && typingRoom !== renderedQuick.id) followLatest(log.scrollHeight - log.scrollTop - log.clientHeight < 12);
+      if (renderedQuick && typingRoom !== renderedQuick.id && !log.hasAttribute("data-picture-search")) {
+        followLatest(log.scrollHeight - log.scrollTop - log.clientHeight < 12);
+      }
     }, { passive: true });
     const layoutObserver = new ResizeObserver(pinLatest);
     layoutObserver.observe(log);

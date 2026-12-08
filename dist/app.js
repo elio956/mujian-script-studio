@@ -17,6 +17,7 @@
   const ACTION_LINE = /^(?:(?:我|本人|me)\s*[:：]\s*)?<action:/i;
   const MEDIA_CLICK = /^(?:(?:我|本人|me)\s*[:：]\s*)?<action:click>\s*([^:：]{1,48})[:：]\s*(.+)$/i;
   const MEDIA_PRESS_TIME = 0.22;
+  const PICTURE_SEARCH_TIME = 0.85;
   const NOTIFICATION_SLIDE_TIME = 0.3;
   const NOTIFICATION_COMMANDS = new Map([
     ["通知中心-开", "open"], ["通知中心-关", "close"], ["通知中心-点击", "click"],
@@ -229,6 +230,7 @@
   const { readClipMix, clipGain } = window.MujianAudioMixer;
   let videoExport;
   let activeView;
+  let pictureSearch;
   let dismissedView;
   let manualPictureView;
   let editingPictureView;
@@ -891,6 +893,12 @@
     return { min: type === "time" ? 0 : MIN_CLIP_HOLD, max: Math.max(60, Math.ceil((media?.duration ?? 0) + 0.2)) };
   }
 
+  function showsInGroupChat(event) {
+    const { type } = event;
+    return type !== "viewMedia" && type !== "privateMessage" && type !== "notificationAction" &&
+      (!Object.hasOwn(MEDIA_GROUPS, type) || type === "voice" || type === "video");
+  }
+
   function scheduleScript(steps, clickedVideos, placementEnd, openingTime) {
     let next = 0.35;
     let playThrough = 0;
@@ -909,6 +917,8 @@
     let previousMessage;
     let replyWindow;
     let coveredReply;
+    let lastGroupRow;
+    const lastPrivateRows = new Map();
 
     function playSound(kind, at) {
       const sound = sounds.get(kind);
@@ -983,18 +993,25 @@
       }
       if (type === "viewMedia") {
         previousMessage = undefined;
-        event.openAt = next + MEDIA_PRESS_TIME;
-        const authoredHold = event.hold ?? (attachmentKind(event.target) === "video" ? event.target.media.duration : PHOTO_VIEW_HOLD);
+        const kind = attachmentKind(event.target);
+        const lastRow = contact ? lastPrivateRows.get(contact) : lastGroupRow;
+        const searchTime = kind === "image" && lastRow !== event.target ? PICTURE_SEARCH_TIME : 0;
+        event.tapAt = next + searchTime;
+        event.openAt = event.tapAt + MEDIA_PRESS_TIME;
+        const authoredHold = event.hold ?? (kind === "video" ? event.target.media.duration : PHOTO_VIEW_HOLD);
         event.authoredHold = authoredHold;
         const max = Math.max(60, Math.ceil(authoredHold));
         const hold = event.savedViewHold?.baseline === authoredHold
           ? Math.min(event.savedViewHold.seconds, max) : authoredHold;
-        event.duration = MEDIA_PRESS_TIME + hold;
+        event.duration = searchTime + MEDIA_PRESS_TIME + hold;
         event.trim = { seconds: hold, min: 0, max };
         next += event.duration;
         if (event.privateContact) showPrivateRoom(contact, event.at, next);
         continue;
       }
+
+      if (type === "privateMessage") lastPrivateRows.set(contact, event);
+      else if (showsInGroupChat(event)) lastGroupRow = event;
 
       let sendAt;
       if (own && (type === "message" || event.recipient && !event.privateAttachment || event.emojiParts || event.stickerPack)) {
@@ -1558,6 +1575,45 @@
     if (button) button.dataset.mediaTap = "true";
   }
 
+  function clearPictureSearch() {
+    pictureSearch?.log.removeAttribute("data-picture-search");
+    pictureSearch = undefined;
+  }
+
+  function scrollToScriptedPicture(view, button) {
+    const log = button?.closest(".chat-messages");
+    if (!log?.clientHeight) {
+      clearPictureSearch();
+      return view.tapAt;
+    }
+    if (pictureSearch?.button === button && !pictureSearch.offscreen) return view.tapAt;
+    const area = log.getBoundingClientRect();
+    const bounds = button.getBoundingClientRect();
+    if (pictureSearch?.button !== button) {
+      clearPictureSearch();
+      const offscreen = bounds.top < area.top - 1 || bounds.bottom > area.bottom + 1;
+      pictureSearch = { button, log, from: log.scrollTop, offscreen };
+      if (offscreen) log.setAttribute("data-picture-search", "");
+    }
+    if (!pictureSearch.offscreen) return view.tapAt;
+
+    // Use the playback position so pausing, seeking and exporting show the same part of the swipe.
+    const tapAt = view.tapAt > view.at ? view.tapAt : view.at + MEDIA_PRESS_TIME * 0.6;
+    const progress = Math.min(1, (time - view.at) / (tapAt - view.at));
+    const limit = Math.max(0, log.scrollHeight - log.clientHeight);
+    const imageTop = log.scrollTop + bounds.top - area.top;
+    const target = Math.max(0, Math.min(limit, imageTop - Math.max(0, (log.clientHeight - bounds.height) / 2)));
+    const start = Math.min(pictureSearch.from, limit);
+    const swipes = view.tapAt > view.at && Math.abs(target - start) > log.clientHeight * 1.75 ? 2 : 1;
+    const step = progress * swipes;
+    const complete = Math.floor(step);
+    const stroke = step - complete;
+    const eased = (complete + stroke * stroke * (3 - 2 * stroke)) / swipes;
+    const position = start + (target - start) * eased;
+    if (Math.abs(log.scrollTop - position) >= 0.5) log.scrollTop = position;
+    return tapAt;
+  }
+
   function zoomPlayback(view, zoom) {
     if (!zoom) return;
     const hold = view.at + view.duration - view.openAt;
@@ -1635,15 +1691,19 @@
     if (!timeline || mediaViewer.isManual) return;
     const view = timeline.views.find(event => time >= event.at && time < event.at + event.duration);
     const button = view && (view.privateContact ? phoneSurfaces.attachmentButton(view.target) : attachmentButtons.get(view.target));
+    const picture = view && attachmentKind(view.target) === "image";
     if (view !== activeView) {
-      if (button) {
+      const foundPicture = pictureSearch?.offscreen;
+      clearPictureSearch();
+      setPressedAttachment(undefined);
+      if (button && !picture) {
         const log = button.closest(".chat-messages") ?? messages;
         const area = log.getBoundingClientRect();
         const bounds = button.getBoundingClientRect();
         if (bounds.top < area.top || bounds.bottom > area.bottom) {
           log.scrollTop += bounds.top - area.top - (log.clientHeight - bounds.height) / 2;
         }
-      } else if (activeView && !activeView.privateContact && follow) {
+      } else if (!view && activeView && !foundPicture && !activeView.privateContact && follow) {
         messages.scrollTop = messages.scrollHeight;
       }
       activeView = view;
@@ -1651,7 +1711,8 @@
     }
 
     const pressing = view && time < view.openAt;
-    setPressedAttachment(pressing ? button : undefined);
+    const tapAt = picture && view !== dismissedView ? scrollToScriptedPicture(view, button) : view?.tapAt;
+    setPressedAttachment(pressing && time >= tapAt ? button : undefined);
     if (!view || pressing || view === dismissedView) {
       mediaViewer.render(null);
       phoneSurfaces.setMediaAttachment(undefined);
@@ -1832,18 +1893,16 @@
     const appendOnly = renderedTimeline === timeline && renderedCount >= 0 && renderedCount <= count;
     if (!appendOnly) attachmentButtons.clear();
     const fragment = document.createDocumentFragment();
-    for (const [index, event] of timeline.events.slice(0, count).entries()) {
-      if (event.type !== "viewMedia" && event.type !== "privateMessage" && event.type !== "notificationAction" &&
-          index >= (appendOnly ? renderedCount : 0) && (!Object.hasOwn(MEDIA_GROUPS, event.type) ||
-          event.type === "voice" || event.type === "video")) fragment.append(drawEvent(event, timeline.assets));
+    for (const event of timeline.events.slice(appendOnly ? renderedCount : 0, count)) {
+      if (showsInGroupChat(event)) fragment.append(drawEvent(event, timeline.assets));
     }
     if (!fragment.childNodes.length && !timeline.events.length) {
       fragment.append(node("div", "chat-empty", "在剧本区写下一条消息"));
     }
+    const rowsChanged = !appendOnly || fragment.hasChildNodes();
     if (appendOnly) messageRows.append(fragment);
     else messageRows.replaceChildren(fragment);
-    if (follow || pinned) messages.scrollTop = messages.scrollHeight;
-    else messages.scrollTop = previous;
+    if (rowsChanged || composerResizes) messages.scrollTop = follow || pinned ? messages.scrollHeight : previous;
     renderedTimeline = timeline;
     renderedCount = count;
   }
@@ -2076,6 +2135,7 @@
     closeZoomEditor();
     mediaViewer.close();
     activeView = undefined;
+    clearPictureSearch();
     dismissedView = undefined;
     manualPictureView = undefined;
     manualEmoji = undefined;

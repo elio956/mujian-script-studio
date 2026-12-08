@@ -337,6 +337,7 @@
   scrollbar-gutter: stable;
   scrollbar-color: var(--phone-scroll) transparent;
 }
+.phone-screen .chat-messages[data-picture-search] { overflow-anchor: none; }
 .phone-screen .conversation-items > .conversation-item:last-child .chat-row,
 .phone-screen .conversation-items > :is(.chat-system, .chat-timestamp):last-child { margin-block-end: 0; }
 .phone-screen .chat-messages[data-wallpaper='cool'] { --wallpaper-tint: var(--chat-cool); }
