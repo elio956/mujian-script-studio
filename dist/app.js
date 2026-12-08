@@ -111,6 +111,8 @@
   const KEYBOARD_CLOSE_TIME = 0.22;
   const MAX_TYPING_TIME = 10;
   const DEFAULT_TYPING_SPEED = 1.5;
+  const MAX_MESSAGE_INTERVAL = 60;
+  const DEFAULT_MESSAGE_INTERVALS = { incoming: 1, outgoing: 0.5, extendIncoming: false, readingSpeed: 8 };
   const EMOJI_TOGGLE_TIME = 0.16;
   const EMOJI_OPEN_TIME = 0.24;
   const EMOJI_TAB_TIME = 0.22;
@@ -154,6 +156,12 @@
   const restartButton = get("restart-preview");
   const typingSpeedControl = get("typing-speed");
   const typingSpeedValue = get("typing-speed-value");
+  const messageIntervalsDialog = get("message-intervals-dialog");
+  const messageIntervalsForm = messageIntervalsDialog.querySelector("form");
+  const incomingInterval = messageIntervalsForm.elements.namedItem("incoming");
+  const outgoingInterval = messageIntervalsForm.elements.namedItem("outgoing");
+  const extendIncomingControl = messageIntervalsForm.elements.namedItem("extendIncoming");
+  const readingSpeedControl = messageIntervalsForm.elements.namedItem("readingSpeed");
   const progress = get("preview-progress");
   const currentTime = get("current-time");
   const durationTime = get("duration-time");
@@ -182,7 +190,7 @@
     stickerLibrary: { order: [], stock: new Map() }, avatarLibrary: { order: [], stock: new Map() }, stickerSizes: new Map(),
     wallpaper: { selected: "default", notification: FOLLOW_CHAT_WALLPAPER, assets: [], library: { order: [], stock: new Map() } },
     avatars: new Map(), senderRoles: new Map(), phoneTheme: "day", phoneFontSize: DEFAULT_PHONE_FONT_SIZE,
-    typingSpeed: DEFAULT_TYPING_SPEED, clipHolds: new Map(), clipMixes: new Map(),
+    typingSpeed: DEFAULT_TYPING_SPEED, messageIntervals: { ...DEFAULT_MESSAGE_INTERVALS }, clipHolds: new Map(), clipMixes: new Map(),
   };
   let avatarLibraryView;
   let database;
@@ -466,6 +474,25 @@
     return Number.isFinite(value) && value >= 1 && value <= 2 ? Math.round(value * 10) / 10 : DEFAULT_TYPING_SPEED;
   }
 
+  function readMessageIntervals(raw) {
+    const intervals = { ...DEFAULT_MESSAGE_INTERVALS };
+    for (const kind of ["incoming", "outgoing"]) {
+      const seconds = raw?.[kind];
+      if (Number.isFinite(seconds) && seconds >= MIN_CLIP_HOLD && seconds <= MAX_MESSAGE_INTERVAL) {
+        intervals[kind] = Math.round(seconds * 100) / 100;
+      }
+    }
+    intervals.extendIncoming = raw?.extendIncoming === true;
+    if (Number.isInteger(raw?.readingSpeed) && raw.readingSpeed >= 1 && raw.readingSpeed <= 60) {
+      intervals.readingSpeed = raw.readingSpeed;
+    }
+    return intervals;
+  }
+
+  function sameMessageIntervals(first, second) {
+    return Object.keys(DEFAULT_MESSAGE_INTERVALS).every((key) => first[key] === second[key]);
+  }
+
   function readPhoneFontSize(value) {
     if (!Number.isFinite(value)) return DEFAULT_PHONE_FONT_SIZE;
     const { min, max, step } = phoneFontSizeControl;
@@ -539,6 +566,7 @@
     const phoneTheme = raw.phoneTheme === "night" ? "night" : "day";
     const fontSize = readPhoneFontSize(raw.phoneFontSize);
     const typingSpeed = validTypingSpeed(raw.typingSpeed);
+    const messageIntervals = readMessageIntervals(raw.messageIntervals);
     const clipHolds = readClipHolds(raw.clipHolds, raw.script);
     const clipMixes = readClipMixes(raw.clipMixes, raw.script);
     const imageLibrary = readImageLibrary(raw.imageLibrary, images.filter((image) => !image.kind));
@@ -550,11 +578,11 @@
     const messageSounds = readMessageSounds(raw.messageSounds);
     const hiddenStockAudio = new Set((Array.isArray(raw.hiddenStockAudio) ? raw.hiddenStockAudio : [])
       .filter((id) => AUDIO_FILTERS.has(STOCK_MEDIA.get(id)?.category)));
-    return { title: raw.title, script: raw.script, images, imageLibrary, stickerLibrary, avatarLibrary, media, wallpaper, avatars, groupAvatar, senderRoles, phoneTheme, phoneFontSize: fontSize, typingSpeed, clipHolds, clipMixes, pictureZooms, stickerSizes, audioLevels, placements, hiddenStockAudio, messageSounds };
+    return { title: raw.title, script: raw.script, images, imageLibrary, stickerLibrary, avatarLibrary, media, wallpaper, avatars, groupAvatar, senderRoles, phoneTheme, phoneFontSize: fontSize, typingSpeed, messageIntervals, clipHolds, clipMixes, pictureZooms, stickerSizes, audioLevels, placements, hiddenStockAudio, messageSounds };
   }
 
   function snapshot(source = draft) {
-    const { title, script, media, phoneTheme, phoneFontSize, typingSpeed, audioLevels, placements, messageSounds } = source;
+    const { title, script, media, phoneTheme, phoneFontSize, typingSpeed, messageIntervals, audioLevels, placements, messageSounds } = source;
     const imageReference = ({ id, name, kind, data }) => ({ id, name, kind, data });
     const images = source.images.map(imageReference);
     const avatars = Array.from(source.avatars, ([speaker, value]) => AVATAR_ID.test(value)
@@ -574,7 +602,7 @@
     const pictureZooms = Array.from(source.pictureZooms, ([line, zoom]) => ({ line, ...zoom }));
     const stickerSizes = Array.from(source.stickerSizes, ([line, size]) => ({ line, ...size }));
     const hiddenStockAudio = [...source.hiddenStockAudio];
-    return { version: 2, title, script, images, imageLibrary, stickerLibrary, avatarLibrary, media, wallpaper, avatars, groupAvatar: source.groupAvatar, senderRoles, phoneTheme, phoneFontSize, typingSpeed, clipHolds, clipMixes, pictureZooms, stickerSizes, audioLevels, placements, hiddenStockAudio, messageSounds };
+    return { version: 2, title, script, images, imageLibrary, stickerLibrary, avatarLibrary, media, wallpaper, avatars, groupAvatar: source.groupAvatar, senderRoles, phoneTheme, phoneFontSize, typingSpeed, messageIntervals, clipHolds, clipMixes, pictureZooms, stickerSizes, audioLevels, placements, hiddenStockAudio, messageSounds };
   }
 
   function openMediaDatabase() {
@@ -894,6 +922,16 @@
     return { min: type === "time" ? 0 : MIN_CLIP_HOLD, max: Math.max(60, Math.ceil((media?.duration ?? 0) + 0.2)) };
   }
 
+  function messageInterval(event, own) {
+    const { incoming, outgoing, extendIncoming, readingSpeed } = draft.messageIntervals;
+    if (own) return outgoing;
+    if (!extendIncoming || event.privateAttachment) return incoming;
+    const text = event.emojiParts?.filter((part) => !part.emoji).map((part) => part.text).join("") ?? event.text;
+    const characters = Array.from(text.replace(/\s/gu, "")).length;
+    const seconds = Math.round(characters / readingSpeed * 100) / 100;
+    return Math.max(incoming, Math.min(seconds, MAX_MESSAGE_INTERVAL));
+  }
+
   function showsInGroupChat(event) {
     const { type } = event;
     return type !== "viewMedia" && type !== "privateMessage" && type !== "notificationAction" && type !== "clearChat" &&
@@ -1085,7 +1123,7 @@
       }
       const privateVoice = attachmentKind(event) === "voice" && media;
       const defaultHold = privateVoice ? media.duration + 0.2
-        : type === "message" || type === "privateMessage" ? (own ? 0.5 : 1)
+        : type === "message" || type === "privateMessage" ? messageInterval(event, own)
         : type === "system" ? Math.min(4.6, 1.1 + [...text].length * 0.07)
         : type === "time" ? 0
         : CHAT_ASSET_HOLD;
@@ -3546,11 +3584,12 @@
       const candidate = readDraft(raw, true);
       const records = restorePortableMedia(raw);
       await mediaLoad;
+      const customIntervals = !sameMessageIntervals(draft.messageIntervals, DEFAULT_MESSAGE_INTERVALS);
       const alreadyEdited = draft.script !== DEFAULT_SCRIPT || draft.title !== DEFAULT_TITLE || draft.images.length || draft.placements.length ||
         draft.media.length || draft.wallpaper.selected !== "default" || draft.wallpaper.notification !== FOLLOW_CHAT_WALLPAPER ||
         draft.wallpaper.assets.length || draft.phoneFontSize !== DEFAULT_PHONE_FONT_SIZE ||
         draft.wallpaper.library.order.length || draft.wallpaper.library.stock.size || draft.avatars.size || draft.groupAvatar ||
-        draft.senderRoles.size || draft.phoneTheme !== "day" || draft.typingSpeed !== DEFAULT_TYPING_SPEED || draft.clipHolds.size || draft.clipMixes.size ||
+        draft.senderRoles.size || draft.phoneTheme !== "day" || draft.typingSpeed !== DEFAULT_TYPING_SPEED || customIntervals || draft.clipHolds.size || draft.clipMixes.size ||
         draft.imageLibrary.order.length || draft.imageLibrary.stock.size || draft.pictureZooms.size ||
         [...AUDIO_FILTERS].some((type) => draft.audioLevels[type] !== DEFAULT_AUDIO_LEVELS[type]);
       if (alreadyEdited && !window.confirm("导入会替换当前剧本，并把导入文件里的素材添加到素材库。继续导入？")) return;
@@ -3671,15 +3710,50 @@
     time = 0;
     draw();
   });
-  typingSpeedControl.addEventListener("input", () => {
-    const speed = validTypingSpeed(typingSpeedControl.valueAsNumber);
-    if (speed === draft.typingSpeed) return;
+  function updateTimelineTiming(settings) {
     const wasRunning = running;
     const atEnd = time >= timeline.duration;
-    draft.typingSpeed = speed;
+    Object.assign(draft, settings);
     applyScript(atEnd, false, time);
     if (wasRunning && time < timeline.duration - 0.03) toggle();
     queueSave();
+  }
+
+  function syncReadingSpeedControl() {
+    readingSpeedControl.disabled = !extendIncomingControl.checked;
+  }
+
+  function showMessageIntervalValues({ incoming, outgoing, extendIncoming, readingSpeed }) {
+    incomingInterval.value = incoming;
+    outgoingInterval.value = outgoing;
+    extendIncomingControl.checked = extendIncoming;
+    readingSpeedControl.value = readingSpeed;
+    syncReadingSpeedControl();
+  }
+
+  get("message-intervals").addEventListener("click", () => {
+    showMessageIntervalValues(draft.messageIntervals);
+    messageIntervalsDialog.showModal();
+  });
+  messageIntervalsForm.querySelector("[data-restore-defaults]").addEventListener("click", () => {
+    showMessageIntervalValues(DEFAULT_MESSAGE_INTERVALS);
+  });
+  extendIncomingControl.addEventListener("change", syncReadingSpeedControl);
+  messageIntervalsForm.querySelector("[data-cancel]").addEventListener("click", () => messageIntervalsDialog.close());
+  messageIntervalsForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const messageIntervals = readMessageIntervals({
+      incoming: incomingInterval.valueAsNumber,
+      outgoing: outgoingInterval.valueAsNumber,
+      extendIncoming: extendIncomingControl.checked,
+      readingSpeed: readingSpeedControl.valueAsNumber,
+    });
+    messageIntervalsDialog.close();
+    if (!sameMessageIntervals(messageIntervals, draft.messageIntervals)) updateTimelineTiming({ messageIntervals });
+  });
+  typingSpeedControl.addEventListener("input", () => {
+    const speed = validTypingSpeed(typingSpeedControl.valueAsNumber);
+    if (speed !== draft.typingSpeed) updateTimelineTiming({ typingSpeed: speed });
   });
   progress.addEventListener("pointerdown", (event) => {
     if (event.button === 0) draggingProgress = event.pointerId;

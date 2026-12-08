@@ -339,6 +339,7 @@
         <button type="button" class="button button-small clip-audio-toggle" id="fullscreen-picture-settings"
           title="设置全屏图片的开始时间、时长、淡入和淡出" aria-haspopup="dialog" hidden>画面设置</button>
         <button type="button" class="button button-small clip-audio-toggle" id="default-sounds" aria-haspopup="dialog">默认声音设置</button>
+        <button type="button" class="button button-small" id="message-intervals" aria-haspopup="dialog">消息间隔</button>
         <div class="typing-speed-control">
           <label for="typing-speed">打字速度</label>
           <input type="range" id="typing-speed" min="1" max="2" step="0.1" value="1.5" aria-valuetext="1.5倍">
@@ -353,6 +354,27 @@
       </header>
       <div id="timeline-tracks"></div>
     </section>
+    <dialog class="clip-audio-dialog" id="message-intervals-dialog" aria-labelledby="message-intervals-title" aria-describedby="message-intervals-description">
+      <form>
+        <header>
+          <h2 id="message-intervals-title">消息间隔</h2>
+          <p id="message-intervals-description">按字数延长时，收到消息后的秒数是最短停留时间。单独调过时长的片段使用各自的设置。</p>
+        </header>
+        <div class="clip-audio-fades">
+          <label>收到消息后（秒）<input type="number" name="incoming" min="0.1" max="60" step="0.01" required autofocus></label>
+          <label>自己发送后（秒）<input type="number" name="outgoing" min="0.1" max="60" step="0.01" required></label>
+        </div>
+        <div class="clip-audio-fades message-reading-options">
+          <label class="message-reading-switch"><input type="checkbox" name="extendIncoming">长消息按字数延长</label>
+          <label>阅读速度（字/秒）<input type="number" name="readingSpeed" min="1" max="60" step="1" required></label>
+        </div>
+        <div class="clip-audio-actions">
+          <button type="button" class="button button-light" data-restore-defaults>恢复默认</button>
+          <button type="button" class="button button-light" data-cancel>取消</button>
+          <button type="submit" class="button button-solid">保存</button>
+        </div>
+      </form>
+    </dialog>
     <dialog class="clip-audio-dialog default-sounds-dialog" id="default-sounds-dialog" aria-labelledby="default-sounds-title">
       <form>
         <header><h2 id="default-sounds-title">默认声音设置</h2></header>

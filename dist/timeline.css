@@ -54,6 +54,17 @@
   min-width: 35px;
 }
 
+.message-reading-options {
+  align-items: center;
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--line);
+}
+
+.message-reading-options .message-reading-switch {
+  display: flex;
+  align-items: center;
+}
+
 .timeline-scroll {
   max-width: 100%;
   overflow-x: auto;
