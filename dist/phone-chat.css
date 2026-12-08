@@ -404,8 +404,7 @@
   border-radius: 4px;
   background: var(--chat-name-chip);
 }
-.phone-screen .chat-image,
-.phone-screen .chat-video {
+.phone-screen .chat-image {
   width: min(58cqi, 100%);
   max-width: 100%;
   height: auto;
@@ -425,14 +424,18 @@
   object-position: right center;
 }
 .phone-screen .conversation-media[data-chat-attachment="video"] {
-  inline-size: min(58cqi, 100%);
+  max-inline-size: min(58cqi, 100%);
 }
 .phone-screen .is-own .conversation-media[data-chat-attachment="video"] {
   margin-inline-start: auto;
 }
 .phone-screen .chat-video {
-  width: 100%;
-  object-position: center;
+  display: block;
+  max-inline-size: 100%;
+  max-block-size: 56cqi;
+  aspect-ratio: auto 16 / 9;
+  object-fit: contain;
+  border-radius: inherit;
 }
 .phone-screen .chat-video-duration {
   position: absolute;

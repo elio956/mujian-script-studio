@@ -355,15 +355,6 @@ button.line-number[aria-current="location"] {
   line-height: 1;
 }
 .asset-audio-delete:hover { background: #f4e2dd; }
-.chat-video {
-  display: block;
-  width: min(100%, 146px);
-  max-height: 108px;
-  aspect-ratio: 16 / 9;
-  object-fit: contain;
-  border-radius: 7px;
-  background: #202e25;
-}
 .chat-voice {
   display: inline-flex;
   align-items: center;
