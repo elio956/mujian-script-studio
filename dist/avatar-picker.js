@@ -154,7 +154,7 @@
     return { setSelected };
   }
 
-  function open({ speaker, selected, onSelect, catalog } = {}) {
+  function open({ speaker, selected, onSelect, onClose, catalog } = {}) {
     if (typeof onSelect !== "function") return;
     if (activeDialog?.open) activeDialog.close();
     const previousFocus = document.activeElement;
@@ -185,7 +185,8 @@
       dialog.remove();
       if (activeDialog !== dialog) return;
       activeDialog = null;
-      if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
+      if (onClose) onClose();
+      else if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
     }, { once: true });
     dialog.showModal();
   }

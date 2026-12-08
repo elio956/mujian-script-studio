@@ -187,6 +187,11 @@
     const updateSubmit = () => { submit.disabled = !roster.normalize(nameField.value); };
     nameField.addEventListener("input", updateSubmit);
     nameField.addEventListener("change", updateSubmit);
+    nameField.addEventListener("beforeinput", event => {
+      if (event.inputType !== "deleteContentBackward" || event.isComposing || nameField.value) return;
+      event.preventDefault();
+      closePicker(true);
+    });
     form.addEventListener("submit", event => {
       event.preventDefault();
       const name = roster.normalize(nameField.value);
@@ -200,8 +205,9 @@
 
     panel.addEventListener("keydown", event => {
       if (event.isComposing || event.keyCode === 229) return;
-      if (event.key === "Escape") {
+      if (event.key === "Escape" || event.key === "Backspace" && (event.target !== nameField || !nameField.value)) {
         event.preventDefault();
+        event.stopPropagation();
         closePicker(true);
         return;
       }

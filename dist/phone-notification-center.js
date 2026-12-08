@@ -6,7 +6,8 @@
 
   function imageSource(value) {
     if (typeof value !== "string") return "";
-    if (dataImage.test(value) || !value.includes("..") && localImage.test(value)) return value;
+    if (dataImage.test(value) || !value.includes("..") && localImage.test(value) ||
+        value.startsWith(`blob:${location.origin}/`)) return value;
     return "";
   }
 

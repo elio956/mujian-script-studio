@@ -254,9 +254,16 @@
   let editorEdit;
   const phoneSurfaces = window.MujianPhoneSurfaces.create(phoneScreen, {
     avatar: avatarIdentity,
+    groupAvatar: groupAvatarIdentity,
+    editAvatar: openAvatarPicker,
     drawRow: (event, assets) => drawEvent(event, assets, false),
+    drawTime: (stamp) => chatRenderer.renderCenter(stamp, "timestamp"),
     clock: () => phoneTime.textContent,
     wallpaper: wallpaperAppearance,
+    onNavigate() {
+      manualEmoji = undefined;
+      draw(false);
+    },
   });
 
   function node(tag, className, content) {
@@ -501,6 +508,11 @@
     const wallpaper = readWallpaper(raw.wallpaper, portable);
     const avatarLibrary = readImageLibrary(raw.avatarLibrary, [], AVATAR_CATALOG, CUSTOM_AVATAR_ID);
     const avatars = readAvatars(raw.avatars ?? [], avatarLibrary);
+    const groupAvatar = raw.groupAvatar ?? undefined;
+    if (groupAvatar !== undefined && (typeof groupAvatar !== "string" ||
+        !AVATAR_ID.test(groupAvatar) && (groupAvatar.length > MAX_AVATAR_DATA || !ART_FORMAT.test(groupAvatar)))) {
+      throw new Error("群聊头像无效或超出大小限制。");
+    }
     const senderRoles = readSenderRoles(raw.senderRoles);
     const phoneTheme = raw.phoneTheme === "night" ? "night" : "day";
     const typingSpeed = validTypingSpeed(raw.typingSpeed);
@@ -515,7 +527,7 @@
     const messageSounds = readMessageSounds(raw.messageSounds);
     const hiddenStockAudio = new Set((Array.isArray(raw.hiddenStockAudio) ? raw.hiddenStockAudio : [])
       .filter((id) => AUDIO_FILTERS.has(STOCK_MEDIA.get(id)?.category)));
-    return { title: raw.title, script: raw.script, images, imageLibrary, stickerLibrary, avatarLibrary, media, wallpaper, avatars, senderRoles, phoneTheme, typingSpeed, clipHolds, clipMixes, pictureZooms, stickerSizes, audioLevels, placements, hiddenStockAudio, messageSounds };
+    return { title: raw.title, script: raw.script, images, imageLibrary, stickerLibrary, avatarLibrary, media, wallpaper, avatars, groupAvatar, senderRoles, phoneTheme, typingSpeed, clipHolds, clipMixes, pictureZooms, stickerSizes, audioLevels, placements, hiddenStockAudio, messageSounds };
   }
 
   function snapshot(source = draft) {
@@ -538,7 +550,7 @@
     const pictureZooms = Array.from(source.pictureZooms, ([line, zoom]) => ({ line, ...zoom }));
     const stickerSizes = Array.from(source.stickerSizes, ([line, size]) => ({ line, ...size }));
     const hiddenStockAudio = [...source.hiddenStockAudio];
-    return { version: 2, title, script, images, imageLibrary, stickerLibrary, avatarLibrary, media, wallpaper, avatars, senderRoles, phoneTheme, typingSpeed, clipHolds, clipMixes, pictureZooms, stickerSizes, audioLevels, placements, hiddenStockAudio, messageSounds };
+    return { version: 2, title, script, images, imageLibrary, stickerLibrary, avatarLibrary, media, wallpaper, avatars, groupAvatar: source.groupAvatar, senderRoles, phoneTheme, typingSpeed, clipHolds, clipMixes, pictureZooms, stickerSizes, audioLevels, placements, hiddenStockAudio, messageSounds };
   }
 
   function openMediaDatabase() {
@@ -588,9 +600,11 @@
       ...current.images.filter((image) => image.data).map((image) => visualRecord(image, pictureCategory(image))),
       ...current.wallpaper.assets.filter((image) => image.data).map((image) => visualRecord(image, "wallpaper")),
     ];
-    for (const [speaker, data] of current.avatars) {
+    const avatarEntries = [...current.avatars];
+    if (current.groupAvatar) avatarEntries.push([undefined, current.groupAvatar]);
+    for (const [speaker, data] of avatarEntries) {
       if (!ART_FORMAT.test(data)) continue;
-      const record = visualRecord({ data, name: `${speaker}的头像` }, "avatars");
+      const record = visualRecord({ data, name: speaker ? `${speaker}的头像` : "群聊头像" }, "avatars");
       const digest = await crypto.subtle.digest("SHA-256", await record.blob.arrayBuffer());
       record.id = "avatar-import-" + Array.from(new Uint8Array(digest, 0, 16), (byte) => byte.toString(16).padStart(2, "0")).join("");
       records.push(record);
@@ -677,8 +691,10 @@
       if (draft !== current) return;
       let changed = applyLocalRecords(local);
       for (const [speaker, data, id] of avatars) {
-        if (draft.avatars.get(speaker) === data && customAvatars.has(id)) {
-          draft.avatars.set(speaker, id);
+        const currentAvatar = speaker ? draft.avatars.get(speaker) : draft.groupAvatar;
+        if (currentAvatar === data && customAvatars.has(id)) {
+          if (speaker) draft.avatars.set(speaker, id);
+          else draft.groupAvatar = id;
           changed = true;
         }
       }
@@ -929,7 +945,7 @@
           if (target || coveredReply) {
             const room = showPrivateRoom(target?.speaker ?? coveredReply.contact, event.slideAt, next);
             room.notification = true;
-            room.expanded = Boolean(target || coveredReply?.expanded);
+            room.page = Boolean(target || coveredReply?.page);
             room.target = target ?? coveredReply?.target;
           }
           coveredReply = undefined;
@@ -940,13 +956,14 @@
       const { type, text, speaker, media } = event;
       const own = isOwn(speaker);
       const contact = event.privateContact ?? (type === "privateMessage" ? event.recipient ?? speaker : undefined);
-      if (replyWindow && contact !== replyWindow.contact && type !== "sfx" && !MEDIA_GROUPS[type]?.loop) {
+      const receivesWhileInDirectChat = replyWindow?.page && type === "privateMessage" && !event.recipient;
+      if (replyWindow && contact !== replyWindow.contact && type !== "sfx" && !MEDIA_GROUPS[type]?.loop && !receivesWhileInDirectChat) {
         replyWindow = undefined;
       }
       if (type === "viewMedia") {
         previousMessage = undefined;
         event.openAt = next + MEDIA_PRESS_TIME;
-        const authoredHold = event.hold ?? (event.target.type === "video" ? event.target.media.duration : PHOTO_VIEW_HOLD);
+        const authoredHold = event.hold ?? (attachmentKind(event.target) === "video" ? event.target.media.duration : PHOTO_VIEW_HOLD);
         event.authoredHold = authoredHold;
         const max = Math.max(60, Math.ceil(authoredHold));
         const hold = event.savedViewHold?.baseline === authoredHold
@@ -959,7 +976,7 @@
       }
 
       let sendAt;
-      if (own && (type === "message" || event.recipient || event.emojiParts || event.stickerPack)) {
+      if (own && (type === "message" || event.recipient && !event.privateAttachment || event.emojiParts || event.stickerPack)) {
         const keyboardOpen = previousMessage && previousMessage.recipient === event.recipient &&
           (previousMessage.typing || previousMessage.emojiComposition?.sheet === "keyboard");
         if (keyboardOpen) previousMessage.keepKeyboard = true;
@@ -1010,17 +1027,20 @@
         }
         continue;
       }
-      const defaultHold = type === "message" || type === "privateMessage" ? (own ? 0.5 : 1)
+      const privateVoice = attachmentKind(event) === "voice" && media;
+      const defaultHold = privateVoice ? media.duration + 0.2
+        : type === "message" || type === "privateMessage" ? (own ? 0.5 : 1)
         : type === "system" ? Math.min(4.6, 1.1 + [...text].length * 0.07)
         : type === "time" ? 0
         : type === "video" && !clickedVideos.has(event) ? media.duration + 0.2 : CHAT_ASSET_HOLD;
       event.duration = event.clipHold ?? defaultHold;
       event.trim = { seconds: event.duration, ...holdRange(type, media) };
+      if (privateVoice) event.clipDuration = Math.min(media.duration, event.duration);
       next += event.duration;
       if (event.recipient) {
         event.replyWindow = showPrivateRoom(contact, event.typingStart ?? event.at, next);
-      } else if (replyWindow && contact === replyWindow.contact) {
-        showPrivateRoom(contact, event.at, next);
+      } else if (replyWindow && (contact === replyWindow.contact || receivesWhileInDirectChat)) {
+        replyWindow.end = next;
       }
     }
     for (const event of loops) {
@@ -1111,7 +1131,7 @@
     for (const item of emojiList) if (!emojiLookup.has(item.name)) emojiLookup.set(item.name, item);
     const extraEmoji = new Map();
     const lines = script.split(/\r\n|\r|\n/);
-    const recentPrivate = new Map();
+    const recentCenterMessages = new Map();
     let notificationOpen = false;
     let group = "未命名群聊";
     let manualMemberCount = null;
@@ -1150,7 +1170,7 @@
       }
       if (appearance) event.appearance = appearance;
       if (appearance === "sticker") {
-        const asset = assets.get(text);
+        const asset = mediaAsset ?? assets.get(text);
         const src = asset?.src || asset?.data;
         if (src) event.stickerPack = { id: asset.id, name: asset.name, src, line: lineNumber };
       }
@@ -1169,12 +1189,12 @@
       const action = actionText.match(MEDIA_CLICK);
       const attachment = action?.[2].match(SCRIPT_COMMAND);
       const kind = (attachment?.[1] || attachment?.[2])?.trim();
-      const type = kind === "图片" ? "image" : kind === "视频" && !contact ? "video" : undefined;
+      const type = kind === "图片" ? "image" : kind === "视频" ? "video" : undefined;
       const id = attachment?.[3].trim();
       const sender = action?.[1].trim();
       if (!sender || !type || !id) {
         errors.push(contact
-          ? `第 ${lineNumber} 行的私信查看动作请写成 [私信回复] 收件人：<action:click> 发送人：[图片] 素材ID。`
+          ? `第 ${lineNumber} 行的私信查看动作请写成 [私信回复] 收件人：<action:click> 发送人：[图片] 素材ID，也可使用 [视频]。`
           : `第 ${lineNumber} 行的查看动作请写成 <action:click>发送人：[图片] 素材ID，也可使用 [视频]。`);
         return;
       }
@@ -1199,21 +1219,25 @@
       const markup = text.match(SCRIPT_COMMAND);
       const kind = (markup?.[1] || markup?.[2])?.trim();
       const id = markup?.[3].trim();
-      const category = kind === "图片" ? "images" : kind === "表情包" ? "stickers" : undefined;
-      if (!reply && category && (!id || IMAGE_ID.test(id))) {
-        const type = category === "images" ? "image" : "sticker";
-        const label = type === "image" ? "图片" : "表情";
+      const type = kind === "图片" ? "image" : kind === "表情包" ? "sticker" : MEDIA_COMMANDS.get(kind);
+      const speaker = reply ? "我" : contact;
+      if (["image", "sticker", "video", "voice"].includes(type) && (!id || IMAGE_ID.test(id))) {
+        const category = type === "image" ? "images" : type === "sticker" ? "stickers" : type;
+        const label = type === "sticker" ? "表情" : kind;
         const media = id && placementAsset(category, id, assets)?.media;
-        const event = add("privateMessage", media ? id : `[${kind}]`, contact, media || null);
+        const event = add("privateMessage", media ? id : `[${kind}]`, speaker, media || null,
+          media && type === "sticker" ? "sticker" : "");
         event.privateAttachment = { type, label, ...(media ? { id } : {}) };
+        if (reply) event.recipient = contact;
         event.caption = label;
-        if (media && type === "image") attachments.set(attachmentKey(contact, type, id, contact), event);
+        if (media && (type === "image" || type === "video")) attachments.set(attachmentKey(speaker, type, id, contact), event);
+        if (media && type === "voice") audioEvents.push(event);
         if (id && !media) errors.push(`第 ${lineNumber} 行的私信${kind}「${id}」已不可用。`);
         return event;
       }
       const expression = kind === "表情" && id ? emojiComposer.expression(id, emojiLookup) : undefined;
       const body = emojiComposer.expressionSequence(text, emojiLookup) ?? (expression ? emojiComposer.symbol(expression) : text);
-      const event = add("privateMessage", body, reply ? "我" : contact);
+      const event = add("privateMessage", body, speaker);
       if (reply) event.recipient = contact;
       if ((kind === "表情" && !id) || event.emojiParts?.every((part) => part.emoji || !part.text.trim())) {
         event.privateAttachment = { type: "emoji", label: "表情" };
@@ -1229,9 +1253,9 @@
           errors.push(`第 ${lineNumber} 行点开通知前，请先写 [通知中心-开]。`);
           return;
         }
-        const target = recentPrivate.get(value);
+        const target = recentCenterMessages.get(value);
         if (!target) {
-          errors.push(`第 ${lineNumber} 行需要指定已发来私信的角色，例如 [通知中心-点击] 许川。`);
+          errors.push(`第 ${lineNumber} 行点开「${value || "角色名"}」前，请先写 [通知中心-私信] ${value || "许川"}：消息内容。`);
           return;
         }
         const event = add("notificationAction", `查看${value}的私信`);
@@ -1310,7 +1334,7 @@
           }
         } else if (verb === "时间分隔") {
           if (value) add("timestamp", value);
-        } else if (verb === "私信" || verb === "私信回复") {
+        } else if (verb === "私信" || verb === "私信回复" || verb === "通知中心-私信") {
           const direct = value.match(/^([^:：]{1,48})[:：]\s*(.+)$/);
           const contact = direct?.[1].trim();
           const text = direct?.[2].trim();
@@ -1322,7 +1346,10 @@
             if (reply && ACTION_LINE.test(actionText)) pendingView = addMediaView(actionText, contact);
             else {
               const message = addPrivateMessage(contact, text, reply);
-              if (!reply) recentPrivate.set(contact, message);
+              if (verb === "通知中心-私信") {
+                message.notificationCenter = true;
+                recentCenterMessages.set(contact, message);
+              }
             }
           }
         } else if (NOTIFICATION_COMMANDS.has(verb)) {
@@ -1427,6 +1454,12 @@
     return { src, label: [...name][0] || "?" };
   }
 
+  function groupAvatarIdentity(name) {
+    const value = draft.groupAvatar;
+    const src = value && (AVATAR_ID.test(value) ? AVATAR_LIBRARY.get(value) : value);
+    return src ? { src, label: Array.from(name)[0] } : undefined;
+  }
+
   function drawAvatar(button, name) {
     const { src, label } = avatarIdentity(name);
     if (!src) {
@@ -1452,15 +1485,16 @@
     const speaker = event.speaker;
     const own = isOwn(speaker);
     const info = { displayName, speaker, own };
+    const kind = attachmentKind(event);
     const privateMedia = event.privateAttachment?.id ? event.media : undefined;
-    if ((event.type === "image" && event.appearance !== "expression") || privateMedia) {
+    if ((event.type === "image" && event.appearance !== "expression") || privateMedia && (kind === "image" || kind === "sticker")) {
       const asset = privateMedia ?? assets.get(event.text);
       const sticker = event.appearance === "sticker" || event.privateAttachment?.type === "sticker";
       const imageClass = sticker ? "chat-pack-image" : "chat-image";
       Object.assign(info, { kind: "image", name: asset.name, src: asset.src || asset.data, imageClass, clickable: !sticker });
-    } else if (event.type === "voice") {
+    } else if (kind === "voice" && event.media) {
       Object.assign(info, { kind: "voice", name: event.media.name, duration: Math.ceil(event.clipDuration ?? event.media.duration) });
-    } else if (event.type === "video") {
+    } else if (kind === "video" && event.media) {
       Object.assign(info, { kind: "video", name: event.media.name, src: event.media.src, imageClass: "chat-video", clickable: true });
     } else {
       const children = event.emojiParts ?? [{ text: event.text }];
@@ -1472,7 +1506,7 @@
       const { line, text: id } = event;
       const saved = draft.stickerSizes.get(line);
       const size = saved?.id === id && saved.speaker === displayName ? saved : undefined;
-      const canResize = trackAttachment && Number.isInteger(line) ? () => !running && !videoExport && timeline.lineEvents.get(line) === event : undefined;
+      const canResize = Number.isInteger(line) ? () => !running && !videoExport && timeline.lineEvents.get(line) === event : undefined;
       window.MujianStickerResize.attach(row, {
         screen: phoneScreen, size, canResize,
         onResize: canResize && ((next) => {
@@ -1725,23 +1759,29 @@
   }
 
   function draw(follow = true, mediaSeek = false) {
+    const limit = timeline.events.findIndex((event) => event.at > time);
+    const count = limit < 0 ? timeline.events.length : limit;
+    if (renderedTimeline !== timeline || renderedCount !== count) {
+      const marker = timeline.events.findLast((event, index) => index < count && event.type === "time");
+      phoneTime.textContent = marker?.text ?? timeline.sceneTime;
+    }
     const typingIndex = typingStepIndex(timeline.compositions, time, "at");
     const pending = timeline.compositions[typingIndex];
     const lastSent = timeline.compositions[typingIndex - 1];
     const sent = lastSent?.replyWindow && time >= lastSent.replyWindow.end ? undefined : lastSent;
     const typing = typingState(pending, sent);
     const composing = pending && time >= pending.typingStart ? pending : sent;
-    const typingContact = !manualEmoji && (typing.phase || typing.emojiPhase) ? composing?.recipient : undefined;
-    drawChat(follow, typing);
-    phoneSurfaces.update(timeline, time, renderedCount, mediaSeek, typingContact);
+    const typingContact = typing.phase || typing.emojiPhase ? manualEmoji?.contact ?? composing?.recipient ?? "" : undefined;
+    phoneSurfaces.update(timeline, time, count, mediaSeek, typingContact);
+    const visibleContact = phoneSurfaces.composerContact();
+    if (manualEmoji && visibleContact !== manualEmoji.contact) manualEmoji = undefined;
+    drawChat(follow, typingContact === visibleContact ? typing : IDLE_TYPING, count);
     syncMediaViewer(mediaSeek, follow);
     fullscreenPictures.render(timeline.fullscreenPictures, time);
     if (!running) drawMusicIndicator();
   }
 
-  function drawChat(follow, typing) {
-    const limit = timeline.events.findIndex((event) => event.at > time);
-    const count = limit < 0 ? timeline.events.length : limit;
+  function drawChat(follow, typing, count) {
     if (draggingProgress === undefined) progress.value = String(time);
     progress.setAttribute("aria-valuetext", clock(time));
     const percent = timeline.duration ? (time / timeline.duration) * 100 : 0;
@@ -1771,9 +1811,7 @@
     const appendOnly = renderedTimeline === timeline && renderedCount >= 0 && renderedCount <= count;
     if (!appendOnly) attachmentButtons.clear();
     const fragment = document.createDocumentFragment();
-    let storyTime = timeline.sceneTime;
     for (const [index, event] of timeline.events.slice(0, count).entries()) {
-      if (event.type === "time") storyTime = event.text;
       if (event.type !== "viewMedia" && event.type !== "privateMessage" && event.type !== "notificationAction" &&
           index >= (appendOnly ? renderedCount : 0) && (!Object.hasOwn(MEDIA_GROUPS, event.type) ||
           event.type === "voice" || event.type === "video")) fragment.append(drawEvent(event, timeline.assets));
@@ -1781,7 +1819,6 @@
     if (!fragment.childNodes.length && !timeline.events.length) {
       fragment.append(node("div", "chat-empty", "在剧本区写下一条消息"));
     }
-    phoneTime.textContent = storyTime;
     if (appendOnly) messageRows.append(fragment);
     else messageRows.replaceChildren(fragment);
     if (follow || pinned) messages.scrollTop = messages.scrollHeight;
@@ -1867,13 +1904,14 @@
     let duck = false;
     for (const event of timeline.audioEvents) {
       if (event.at > time) break;
-      const loop = MEDIA_GROUPS[event.type].loop;
+      const type = attachmentKind(event);
+      const loop = MEDIA_GROUPS[type].loop;
       if (loop && !event.placementId) {
-        if (isAudioActive(event)) desired.set(event.type, event);
-        else desired.delete(event.type);
+        if (isAudioActive(event)) desired.set(type, event);
+        else desired.delete(type);
       } else if (isAudioActive(event)) {
         desired.set(event, event);
-        duck ||= !loop && draft.audioLevels[event.type] > 0 && (event.mix?.volume ?? 1) > 0;
+        duck ||= !loop && draft.audioLevels[type] > 0 && (event.mix?.volume ?? 1) > 0;
       }
     }
     for (const [key, track] of playingAudio) {
@@ -1883,8 +1921,9 @@
       playingAudio.delete(key);
     }
     for (const [key, event] of desired) {
-      const group = MEDIA_GROUPS[event.type];
-      const gain = draft.audioLevels[event.type] * (group.loop && duck ? 0.48 : 1) *
+      const type = attachmentKind(event);
+      const group = MEDIA_GROUPS[type];
+      const gain = draft.audioLevels[type] * (group.loop && duck ? 0.48 : 1) *
         clipGain(event.mix, time - event.at, event.clipDuration);
       let track = playingAudio.get(key);
       if (!track) {
@@ -1893,7 +1932,7 @@
         if (bpm !== undefined && bpm !== heartbeatAudio.defaultBpm && !pulse) continue;
         const element = node("audio");
         element.hidden = true;
-        element.dataset.timelineTrack = event.type;
+        element.dataset.timelineTrack = type;
         element.src = pulse?.src ?? event.media.src;
         element.loop = Boolean(group.loop);
         element.volume = gain;
@@ -2613,6 +2652,27 @@
     flush();
   }
 
+  function openAvatarPicker(name, group = false, restoreFocus) {
+    if (videoExport) return;
+    setPlaying(false);
+    const openedDraft = draft;
+    window.MujianAvatarPicker?.open({
+      speaker: name,
+      selected: group ? draft.groupAvatar : resolvedAvatar(name),
+      catalog: galleryPictures("avatars"),
+      onClose: restoreFocus,
+      onSelect(assetId) {
+        if (draft !== openedDraft) return false;
+        if (!group) return setCharacterAvatar(name, assetId);
+        if (!AVATAR_LIBRARY.has(assetId) || draft.avatarLibrary.stock.get(assetId)?.hidden) return false;
+        draft.groupAvatar = assetId;
+        phoneSurfaces.refresh();
+        queueSave();
+        flush();
+      },
+    });
+  }
+
   function updateAvatarSpeakers() {
     const previous = avatarLibrarySpeaker.value;
     const names = [...new Set(["我", ...(timeline?.avatarCharacters ?? [])])];
@@ -3225,10 +3285,13 @@
     try {
       await mediaLoad;
       const current = snapshot();
+      const groupAvatar = customAvatars.get(current.groupAvatar);
+      const groupAvatarSize = groupAvatar ? Math.ceil(groupAvatar.blob.size / 3) * 4
+        : ART_FORMAT.test(current.groupAvatar) ? current.groupAvatar.length : 0;
       const visualSize = [...draft.images, ...draft.wallpaper.assets]
         .reduce((total, item) => total + (item.blob ? Math.ceil(item.blob.size / 3) * 4 : item.data?.length || 0), 0);
       const mediaSize = current.media.reduce((total, id) => total + Math.ceil((userMedia.get(id)?.blob.size || 0) / 3) * 4, 0);
-      if (visualSize + mediaSize >= MAX_IMPORT) throw new Error("完整素材包超过 64 MB，无法一并导出为单个剧本 JSON。");
+      if (visualSize + mediaSize + groupAvatarSize >= MAX_IMPORT) throw new Error("完整素材包超过 64 MB，无法一并导出为单个剧本 JSON。");
       const exportPicture = async ({ id, name, kind, data, blob }) => {
         if (!data && !blob) throw new Error(`素材「${name}」尚未载入，请稍后再导出。`);
         return { id, name, kind, data: data || await readAsDataUrl(blob) };
@@ -3239,6 +3302,7 @@
         const avatar = customAvatars.get(entry.assetId);
         return avatar ? { speaker: entry.speaker, data: await readAsDataUrl(avatar.blob) } : entry;
       }));
+      if (groupAvatar) current.groupAvatar = await readAsDataUrl(groupAvatar.blob);
       const media = [];
       for (const id of current.media) {
         const record = userMedia.get(id);
@@ -3279,6 +3343,7 @@
     for (const sound of Object.values(stored.draft.messageSounds)) used.add(sound.assetId);
     for (const item of stored.draft.placements) used.add(item.assetId);
     for (const avatar of stored.draft.avatars) used.add(avatar.assetId);
+    used.add(stored.draft.groupAvatar);
     used.add(stored.draft.wallpaper.selected);
     const assets = (await mediaStorage.list())
       .filter(({ id }) => used.has(id))
@@ -3344,7 +3409,7 @@
       await mediaLoad;
       const alreadyEdited = draft.script !== DEFAULT_SCRIPT || draft.title !== DEFAULT_TITLE || draft.images.length || draft.placements.length ||
         draft.media.length || draft.wallpaper.selected !== "default" || draft.wallpaper.assets.length ||
-        draft.wallpaper.library.order.length || draft.wallpaper.library.stock.size || draft.avatars.size ||
+        draft.wallpaper.library.order.length || draft.wallpaper.library.stock.size || draft.avatars.size || draft.groupAvatar ||
         draft.senderRoles.size || draft.phoneTheme !== "day" || draft.typingSpeed !== DEFAULT_TYPING_SPEED || draft.clipHolds.size || draft.clipMixes.size ||
         draft.imageLibrary.order.length || draft.imageLibrary.stock.size || draft.pictureZooms.size ||
         [...AUDIO_FILTERS].some((type) => draft.audioLevels[type] !== DEFAULT_AUDIO_LEVELS[type]);
@@ -3352,7 +3417,10 @@
       const legacy = await legacyVisualRecords(candidate);
       const incoming = [...legacy.records, ...records];
       if (incoming.length) await mediaStorage.put(incoming);
-      for (const [speaker, , id] of legacy.avatars) candidate.avatars.set(speaker, id);
+      for (const [speaker, , id] of legacy.avatars) {
+        if (speaker) candidate.avatars.set(speaker, id);
+        else candidate.groupAvatar = id;
+      }
       replaceDraft(candidate, await mediaStorage.list());
       queueSave();
       flush();
@@ -3423,15 +3491,7 @@
       return;
     }
     const button = event.target.closest(".chat-avatar[data-character]");
-    if (!button) return;
-    setPlaying(false);
-    const speaker = button.dataset.character;
-    const openedDraft = draft;
-    window.MujianAvatarPicker?.open({
-      speaker, selected: resolvedAvatar(speaker),
-      catalog: galleryPictures("avatars"),
-      onSelect: (assetId) => draft === openedDraft && setCharacterAvatar(speaker, assetId),
-    });
+    if (button) openAvatarPicker(button.dataset.character);
   });
   avatarLibrarySpeaker.addEventListener("change", () => {
     avatarLibraryView?.setSelected(resolvedAvatar(avatarLibrarySpeaker.value));
@@ -3499,7 +3559,9 @@
 
   function sendManualMessage(message, keepPicker = false) {
     const text = editor.value;
-    const line = `${text && !text.endsWith("\n") ? "\n" : ""}我：${message}`;
+    const contact = manualEmoji?.contact;
+    const dialogue = contact ? `[私信回复] ${contact}：${message.trimStart()}` : `我：${message}`;
+    const line = `${text && !text.endsWith("\n") ? "\n" : ""}${dialogue}`;
     if (text.length + line.length > MAX_SCRIPT) {
       announcement = "剧本已达到最大长度。";
       setWarning();
@@ -3509,6 +3571,7 @@
     const pickerScroll = emojiComposer.scroll.scrollTop;
     editor.setRangeText(line, text.length, text.length, "end");
     input();
+    if (contact) phoneSurfaces.resumeDirect(contact);
     if (picker) {
       manualEmoji = picker;
       draw(false);
@@ -3521,7 +3584,9 @@
   emojiComposer.connect({
     onToggle() {
       if (dismissManualEmoji() || running || renderedTyping.phase || renderedTyping.emojiPhase) return;
-      manualEmoji = { tab: "expressions", items: [] };
+      const contact = phoneSurfaces.composerContact();
+      if (contact === undefined) return;
+      manualEmoji = { contact, tab: "expressions", items: [] };
       draw(false);
     },
     onTab(tab) {

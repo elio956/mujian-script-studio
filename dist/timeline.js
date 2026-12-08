@@ -136,7 +136,8 @@
     if (event.placementId) return event.media?.name || assets?.get(event.text)?.name || event.caption || event.text;
     if (event.type === "message") return event.speaker + " · " + (event.caption || event.text);
     if (event.type === "privateMessage") {
-      const direction = event.recipient ? "私信回复 · " + event.recipient : "私信 · " + event.speaker;
+      const direction = event.recipient ? "私信回复 · " + event.recipient
+        : (event.notificationCenter ? "通知中心私信 · " : "私信 · ") + event.speaker;
       return direction + " · " + (event.caption || event.text);
     }
     if (event.type === "time") return "时钟 " + event.text;
@@ -145,7 +146,8 @@
     if (event.type === "sticker") return "表情 " + (event.caption || event.text);
     if (event.type === "image") return assets?.get(event.text)?.name || "图片";
     if (event.type === "viewMedia") {
-      const action = event.target?.type === "video" ? "查看视频" : "查看图片";
+      const kind = event.target?.privateAttachment?.type ?? event.target?.type;
+      const action = kind === "video" ? "查看视频" : "查看图片";
       return [action, event.speaker, event.text].filter(Boolean).join(" · ");
     }
     return event.media?.name || "";

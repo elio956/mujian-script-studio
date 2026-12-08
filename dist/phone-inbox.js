@@ -37,7 +37,7 @@
     return mosaic;
   }
 
-  function createPhoneInbox({ onOpen, onNotifications } = {}) {
+  function createPhoneInbox({ onOpen, onAvatar, onNotifications } = {}) {
     const element = node("section", "phone-inbox");
     element.setAttribute("aria-label", "消息");
     element.hidden = true;
@@ -94,6 +94,13 @@
     function conversationRow(conversation) {
       const { id, title, preview, time, unread, avatars } = conversation;
       const item = node("li", "phone-inbox-entry");
+      const avatar = node("button", "phone-inbox-edit-avatar");
+      avatar.type = "button";
+      avatar.dataset.inboxAvatar = String(id);
+      avatar.setAttribute("aria-label", `更换${title}的头像`);
+      avatar.title = "更换头像";
+      avatar.append(avatarTiles(avatars, title));
+      avatar.addEventListener("click", () => onAvatar?.(id));
       const button = node("button", "phone-inbox-row");
       button.type = "button";
       button.dataset.inboxConversation = String(id);
@@ -110,9 +117,9 @@
         details.append(badge);
       }
 
-      button.append(avatarTiles(avatars, title), copy, details);
+      button.append(copy, details);
       button.addEventListener("click", () => onOpen?.(id));
-      item.append(button);
+      item.append(avatar, button);
       return item;
     }
 
@@ -140,13 +147,11 @@
       unreadTab.setAttribute("aria-pressed", String(unreadOnly));
 
       if (matches.length !== visibleRows.length || !matches.every((item, index) => sameEntry(visibleRows[index], item))) {
-        const focusedId = list.contains(document.activeElement) ? document.activeElement.dataset.inboxConversation : undefined;
+        const active = document.activeElement;
+        const attribute = active?.hasAttribute("data-inbox-avatar") ? "data-inbox-avatar" : "data-inbox-conversation";
+        const focusedId = list.contains(active) ? active.getAttribute(attribute) : null;
         list.replaceChildren(...matches.map(conversationRow));
-        if (focusedId !== undefined) {
-          const focusedRow = Array.from(list.querySelectorAll(".phone-inbox-row"))
-            .find(row => row.dataset.inboxConversation === focusedId);
-          focusedRow?.focus({ preventScroll: true });
-        }
+        if (focusedId !== null) focusControl(focusedId, attribute);
         visibleRows = matches;
       }
 
@@ -178,8 +183,13 @@
       render();
     }
 
+    function focusControl(id, attribute = "data-inbox-conversation") {
+      const control = id && list.querySelector(`[${attribute}="${CSS.escape(id)}"]`);
+      (control || search).focus({ preventScroll: true });
+    }
+
     render();
-    return { element, update };
+    return { element, update, focusControl };
   }
 
   window.createPhoneInbox = createPhoneInbox;

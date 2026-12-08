@@ -34,7 +34,7 @@
   function history(events, sceneTime, characterName, isOwn) {
     const rooms = new Map([[GROUP, { records: [], incoming: [] }]]);
     const notifications = [];
-    const privateNotifications = [];
+    const bannerNotifications = [];
     const notificationIds = new WeakMap();
     let clock = sceneTime;
     for (const event of events) {
@@ -48,14 +48,17 @@
       const record = { id, event, sender, time: clock, preview: preview(event) };
       room.records.push(record);
       if (!isOwn(event.speaker)) {
-        record.notificationId = notifications.length;
-        notificationIds.set(event, record.notificationId);
         room.incoming.push(record);
-        notifications.push(record);
-        if (event.type === "privateMessage") privateNotifications.push(record);
+        if (event.notificationCenter) {
+          record.notificationId = notifications.length;
+          notificationIds.set(event, record.notificationId);
+          notifications.push(record);
+        } else if (event.type === "privateMessage") {
+          bannerNotifications.push(record);
+        }
       }
     }
-    return { rooms, notifications, privateNotifications, notificationIds };
+    return { rooms, notifications, bannerNotifications, notificationIds };
   }
 
   function arrived(records, time) {
@@ -101,7 +104,7 @@
     }
   }
 
-  function create(screen, { avatar, drawRow, clock, wallpaper }) {
+  function create(screen, { avatar, groupAvatar, editAvatar, drawRow, drawTime, clock, wallpaper, onNavigate }) {
     const status = screen.querySelector("#phone-status");
     const back = screen.querySelector(".chat-return");
     const viewer = screen.querySelector(".phone-media-viewer");
@@ -146,9 +149,29 @@
     overlay.hidden = true;
     overlay.setAttribute("aria-label", "聊天小窗");
 
-    const inbox = window.createPhoneInbox({ onOpen: openConversation, onNotifications: openCenter });
+    const direct = element("section", "phone-direct-chat");
+    const directHead = element("header", "phone-chat-head");
+    const directBack = button("chat-return", "返回消息");
+    directBack.append(back.querySelector(".chat-back").cloneNode(true));
+    const directTitle = element("h2", "phone-direct-title");
+    directTitle.id = "phone-direct-title";
+    const directDock = element("div", "phone-direct-composer");
+    const directBottom = element("div", "phone-bottom");
+    directBottom.setAttribute("aria-hidden", "true");
+    directHead.append(directBack, directTitle);
+    direct.append(directHead, directDock, directBottom);
+    direct.setAttribute("aria-labelledby", directTitle.id);
+    direct.hidden = true;
+
+    const inbox = window.createPhoneInbox({
+      onOpen: openConversation, onNotifications: openCenter,
+      onAvatar(id) {
+        const room = model.phoneHistory.rooms.get(id);
+        editAvatar(room.sender || model.group, id === GROUP, () => inbox.focusControl(id, "data-inbox-avatar"));
+      },
+    });
     const center = window.createPhoneNotificationCenter({ onClose: closeCenter, onOpen: openNotification });
-    screen.append(inbox.element, banner, overlay, center.element);
+    screen.append(inbox.element, banner, overlay, direct, center.element);
     center.element.id = "phone-notification-center";
     status.setAttribute("aria-controls", center.element.id);
     status.setAttribute("aria-expanded", "false");
@@ -168,9 +191,10 @@
     let previousClock;
     let renderedQuick;
     let renderedId;
+    let renderedPage;
     let renderedCount = 0;
     let typingRoom;
-    let typingDockMounted = false;
+    let composerDock;
     let followsLatest = true;
     const read = new Map();
     const attachmentButtons = new WeakMap();
@@ -189,12 +213,14 @@
       (trigger?.isConnected && !trigger.closest("[hidden]") ? trigger : fallback)?.focus({ preventScroll: true });
     }
 
-    function showInbox() {
-      markRead(GROUP);
+    function showInbox(contactId) {
+      if (!contactId) markRead(GROUP);
+      if (reply) reply.dismissed = true;
       view = "inbox";
       quick = undefined;
       refresh();
-      inbox.element.querySelector('input')?.focus({ preventScroll: true });
+      onNavigate();
+      inbox.focusControl(contactId);
     }
 
     function openConversation(id) {
@@ -203,18 +229,20 @@
         view = GROUP;
         quick = undefined;
         refresh();
+        onNavigate();
         back.focus({ preventScroll: true });
       } else {
         openQuick(id, true, document.activeElement);
       }
     }
 
-    function openQuick(id, expanded, trigger, record) {
+    function openQuick(id, page, trigger, record) {
       markRead(id);
-      quick = { id, expanded, record };
+      quick = { id, page, record, openedAt: time };
       quickTrigger = trigger;
       refresh();
-      close.focus({ preventScroll: true });
+      onNavigate();
+      (page ? directBack : close).focus({ preventScroll: true });
     }
 
     function closeQuick() {
@@ -223,6 +251,7 @@
       if (reply && renderedQuick.id === reply.id) reply.dismissed = true;
       quick = undefined;
       refresh();
+      onNavigate();
       if (manual) triggerFocus(quickTrigger, view === GROUP ? back : inbox.element.querySelector('input'));
       quickTrigger = undefined;
     }
@@ -232,6 +261,7 @@
       centerTrigger = document.activeElement;
       centerOverride = true;
       refresh();
+      onNavigate();
       center.element.focus({ preventScroll: true });
     }
 
@@ -239,6 +269,7 @@
       if (center.element.hidden) return;
       centerOverride = false;
       refresh();
+      onNavigate();
       if (restoreFocus) triggerFocus(centerTrigger, status);
       centerTrigger = undefined;
     }
@@ -247,8 +278,7 @@
       const record = model.phoneHistory.notifications[id];
       if (!record || record.event.at > time) return;
       closeCenter(false);
-      dismissed = record;
-      openQuick(record.id, false, status, record);
+      openQuick(record.id, true, status, record);
     }
 
     function drawPrivateEntry(node, elapsed) {
@@ -289,13 +319,13 @@
     }
 
     function pinLatest() {
-      if (overlay.hidden || (!followsLatest && typingDock.hidden)) return;
-      const selected = renderedQuick?.window?.target;
-      if (selected && typingDock.hidden) {
+      if (!renderedQuick || !followsLatest && typingRoom !== renderedQuick.id) return;
+      const selected = renderedQuick.record?.event ?? renderedQuick.window?.target;
+      if (selected && typingRoom !== renderedQuick.id) {
         const room = model.phoneHistory.rooms.get(renderedQuick.id);
         const last = room.records[bounds(room, "records") - 1];
         const row = privateRows.get(selected);
-        if (row?.isConnected && last?.event.at <= renderedQuick.window.start) {
+        if (row?.isConnected && last?.event.at <= (renderedQuick.openedAt ?? renderedQuick.window.start)) {
           const frame = log.getBoundingClientRect();
           const rowBox = row.getBoundingClientRect();
           if (rowBox.top < frame.top) log.scrollTop += rowBox.top - frame.top;
@@ -307,19 +337,21 @@
       if (log.scrollTop < bottom - 1) log.scrollTop = bottom;
     }
 
-    function moveTypingParts(mount) {
-      if (mount === typingDockMounted) return;
-      typingDockMounted = mount;
+    function moveTypingParts(dock) {
+      if (dock === composerDock) return;
+      composerDock = dock;
       for (const { node, anchor } of typingParts) {
-        if (mount) typingDock.append(node);
-        else anchor.after(node);
+        if (dock) {
+          node.inert = false;
+          dock.append(node);
+        } else anchor.after(node);
       }
     }
 
     function drawQuick(panel, follow) {
       const room = model.phoneHistory.rooms.get(panel.id);
       const count = bounds(room, "records");
-      const changedRoom = renderedId !== panel.id;
+      const changedRoom = renderedId !== panel.id || renderedPage !== panel.page;
       const newReply = panel === reply && room.records.slice(renderedCount, count).some(record => record.event.recipient);
       if (follow || changedRoom || newReply) followLatest(true);
       if (changedRoom || renderedCount > count) {
@@ -329,28 +361,38 @@
       if (!renderedCount && count) rows.replaceChildren();
       const fragment = document.createDocumentFragment();
       for (let i = renderedCount; i < count; i++) {
-        const event = room.records[i].event;
+        const { event, time: stamp } = room.records[i];
+        if (panel.page && stamp !== room.records[i - 1]?.time) fragment.append(drawTime(stamp));
         const row = drawRow(event, model.assets);
         if (event.type === "privateMessage" && !event.recipient) {
           row.classList.add("phone-private-message");
           privateRows.set(event, row);
         }
-        if (event.privateAttachment?.type === "image") {
-          const target = row.querySelector("[data-chat-attachment]");
-          if (target) attachmentButtons.set(event, target);
-        }
+        const target = row.querySelector("[data-chat-attachment]");
+        if (target) attachmentButtons.set(event, target);
         fragment.append(row);
       }
       rows.append(fragment);
       if (!count && !rows.hasChildNodes()) rows.append(element("p", "phone-quick-chat-empty", "还没有消息"));
       renderedId = panel.id;
+      renderedPage = panel.page;
       renderedCount = count;
-      overlay.dataset.expanded = String(panel.expanded);
-      title.textContent = room.sender || model.group;
-      caption.textContent = room.sender ? "私信" : "群聊";
-      expand.textContent = panel.expanded ? "↙" : "↗";
-      expand.setAttribute("aria-label", panel.expanded ? "缩小会话" : "展开会话");
-      expand.setAttribute("aria-pressed", String(panel.expanded));
+      if (panel.page) {
+        if (directTitle.textContent !== room.sender) directTitle.textContent = room.sender;
+        const { selected, src } = wallpaper();
+        const mode = src ? "custom" : selected;
+        if (log.dataset.wallpaper !== mode) log.dataset.wallpaper = mode;
+        const image = src ? `url("${src}")` : "";
+        if (log.style.getPropertyValue("--chat-wallpaper-image") !== image) {
+          if (image) log.style.setProperty("--chat-wallpaper-image", image);
+          else log.style.removeProperty("--chat-wallpaper-image");
+        }
+      } else {
+        if (title.textContent !== room.sender) title.textContent = room.sender;
+        caption.textContent = "私信";
+        delete log.dataset.wallpaper;
+        log.style.removeProperty("--chat-wallpaper-image");
+      }
       pinLatest();
     }
 
@@ -377,6 +419,7 @@
 
     function drawInbox() {
       const conversations = [];
+      const customGroupAvatar = groupAvatar(model.group);
       for (const [id, room] of model.phoneHistory.rooms) {
         const recent = room.records[bounds(room, "records") - 1];
         if (id !== GROUP && !recent) continue;
@@ -387,7 +430,8 @@
           id, title: room.sender || model.group,
           preview: recent ? (attachmentOnly || room.sender && !recent.event.recipient ? recent.preview : `${recent.sender}：${recent.preview}`) : "",
           time: recent?.time || "", unread, at: recent?.event.at ?? -1,
-          avatars: (room.sender ? [room.sender] : model.characters.slice(0, 4)).map(avatar),
+          avatars: id === GROUP && customGroupAvatar ? [customGroupAvatar]
+            : (room.sender ? [room.sender] : model.characters.slice(0, 4)).map(avatar),
         });
       }
       conversations.sort((a, b) => b.at - a.at);
@@ -396,7 +440,7 @@
 
     function drawCenter(count) {
       const notifications = model.phoneHistory.notifications.slice(0, count).reverse().map(record => ({
-        id: record.notificationId, title: record.sender, context: record.id === GROUP ? model.group : "私信",
+        id: record.notificationId, title: record.sender, context: "私信",
         preview: record.preview, time: record.time, avatar: avatar(record.sender),
       }));
       center.update({ time: clock(), date: storyDate, wallpaper: wallpaper(), notifications });
@@ -409,12 +453,12 @@
 
     function attachmentButton(event) {
       const target = attachmentButtons.get(event);
-      return target?.isConnected && !overlay.hidden ? target : undefined;
+      return renderedQuick && target?.isConnected ? target : undefined;
     }
 
     function setMediaAttachment(event) {
       if (!viewer) return;
-      const contact = event?.privateAttachment?.type === "image" ? event.recipient ?? event.speaker : undefined;
+      const contact = event?.privateAttachment ? event.recipient ?? event.speaker : undefined;
       const room = contact && `private:${contact}`;
       if (room === viewer.dataset.privateMediaRoom) return;
       if (room) viewer.dataset.privateMediaRoom = room;
@@ -422,7 +466,7 @@
     }
 
     function draw(force = false, follow = false) {
-      const { notifications, privateNotifications, notificationIds } = model.phoneHistory;
+      const { notifications, bannerNotifications, notificationIds } = model.phoneHistory;
       const action = centerOverride === undefined ? navigation : undefined;
       const sliding = Boolean(action && time < action.settledAt);
       const showCenter = centerOverride ?? Boolean(sliding || action?.action === "open");
@@ -434,25 +478,26 @@
       center.slide(shift);
       const count = arrived(notifications, time);
       const currentClock = clock();
-      const latest = privateNotifications[arrived(privateNotifications, time) - 1];
+      const latest = bannerNotifications[arrived(bannerNotifications, time) - 1];
       const viewerVisible = viewer && !viewer.hidden;
-      const groupVisible = view === GROUP && !showCenter;
       const privateViewerRoom = viewerVisible ? viewer.dataset.privateMediaRoom : undefined;
       const automatic = (view === GROUP || reply?.window.notification) && (!showCenter || sliding) &&
         !reply?.dismissed && (!viewerVisible || privateViewerRoom === reply?.id)
         ? reply : undefined;
       const canShow = latest && time < latest.event.at + BANNER_DURATION && time < model.duration &&
         (!automatic || latest.id !== automatic.id && latest.event.at >= automatic.window.start);
-      const bannerRecord = groupVisible && !viewerVisible && !quick && canShow && latest !== dismissed ? latest : undefined;
-      const panel = quick ?? (bannerRecord ? undefined : automatic);
+      const canShowBanner = !showCenter && !viewerVisible && !quick && (view === GROUP || automatic?.page);
+      const bannerRecord = canShowBanner && canShow && latest !== dismissed ? latest : undefined;
+      const panel = quick ?? (bannerRecord && !automatic?.page ? undefined : automatic);
       const panelOpen = showCenter || Boolean(panel);
-      const showTyping = Boolean(typingParts.length && typingRoom && panel?.id === typingRoom && !viewerVisible && !showCenter);
-      const typingOpened = showTyping && typingDock.hidden;
-      const openedPanel = Boolean(panel && overlay.hidden);
+      const page = Boolean(panel?.page);
+      const showTyping = Boolean(panel && panel.id === typingRoom && !viewerVisible && !showCenter);
+      const dock = page ? directDock : showTyping ? typingDock : undefined;
+      const openedPanel = Boolean(panel && (page ? direct.hidden : overlay.hidden));
       if (force && bannerRecord) showing = undefined;
       drawBanner(bannerRecord);
 
-      if (!(force || follow || currentClock !== previousClock || panel !== renderedQuick || showTyping !== !typingDock.hidden ||
+      if (!(force || follow || currentClock !== previousClock || panel !== renderedQuick || dock !== composerDock ||
           showCenter === center.element.hidden)) {
         if (showTyping) pinLatest();
         drawQuickEntries(panel);
@@ -461,17 +506,20 @@
       previousClock = currentClock;
       renderedQuick = panel;
       center.element.hidden = !showCenter;
-      inbox.element.hidden = view === GROUP;
-      overlay.hidden = !panel;
-      moveTypingParts(Boolean(typingRoom));
-      typingDock.hidden = !showTyping;
+      inbox.element.hidden = view === GROUP || page;
+      overlay.hidden = !panel || page;
+      direct.hidden = !page;
+      const logAnchor = page ? directDock : typingDock;
+      if (log.parentNode !== logAnchor.parentNode) logAnchor.before(log);
+      moveTypingParts(dock);
+      typingDock.hidden = dock !== typingDock;
       status.setAttribute("aria-expanded", String(showCenter));
       if (!viewerVisible || viewer.dataset.mediaViewerMode !== "manual") {
         base.forEach(node => {
           if (node.parentElement === screen) node.inert = view !== GROUP || panelOpen;
         });
         inbox.element.inert = panelOpen;
-        overlay.inert = showCenter || Boolean(privateViewerRoom);
+        direct.inert = overlay.inert = showCenter || Boolean(privateViewerRoom);
         status.inert = showCenter;
       }
       if (panel) {
@@ -479,7 +527,7 @@
           markRead(panel.id);
           if (latest?.id === panel.id) dismissed = latest;
         }
-        drawQuick(panel, follow || openedPanel || typingOpened);
+        drawQuick(panel, follow || openedPanel);
       }
       drawQuickEntries(panel);
       if (showCenter) drawCenter(count);
@@ -487,7 +535,16 @@
       if (view === "inbox") drawInbox();
     }
 
-    back.addEventListener("click", showInbox);
+    function composerContact() {
+      if (!center.element.hidden) return;
+      if (renderedQuick && (renderedQuick.page || composerDock === typingDock)) {
+        return model.phoneHistory.rooms.get(renderedQuick.id).sender;
+      }
+      if (!renderedQuick && view === GROUP) return "";
+    }
+
+    back.addEventListener("click", () => showInbox());
+    directBack.addEventListener("click", () => showInbox(renderedQuick?.id));
     banner.addEventListener("click", () => {
       const record = showing;
       if (!record) return;
@@ -501,8 +558,7 @@
     close.addEventListener("click", closeQuick);
     expand.addEventListener("click", () => {
       if (!renderedQuick) return;
-      renderedQuick.expanded = !renderedQuick.expanded;
-      refresh();
+      openQuick(renderedQuick.id, true, quickTrigger, renderedQuick.record);
     });
     overlay.addEventListener("keydown", event => {
       if (event.key !== "Escape") return;
@@ -511,7 +567,7 @@
       closeQuick();
     });
     log.addEventListener("scroll", () => {
-      if (!overlay.hidden && typingDock.hidden) followLatest(log.scrollHeight - log.scrollTop - log.clientHeight < 12);
+      if (renderedQuick && typingRoom !== renderedQuick.id) followLatest(log.scrollHeight - log.scrollTop - log.clientHeight < 12);
     }, { passive: true });
     const layoutObserver = new ResizeObserver(pinLatest);
     layoutObserver.observe(log);
@@ -554,7 +610,7 @@
         if (activeWindow !== reply?.window || revisited) {
           const id = activeWindow && `private:${activeWindow.contact}`;
           reply = id && model.phoneHistory.rooms.has(id)
-            ? { id, window: activeWindow, expanded: Boolean(activeWindow.expanded) } : undefined;
+            ? { id, window: activeWindow, page: Boolean(activeWindow.page) } : undefined;
         }
         const discardQuick = quick && (quick.record?.event.at > time ||
           quick.id !== GROUP && !bounds(model.phoneHistory.rooms.get(quick.id), "records"));
@@ -564,6 +620,11 @@
       },
       attachmentButton,
       setMediaAttachment,
+      composerContact,
+      resumeDirect(contact) {
+        const id = `private:${contact}`;
+        if (model.phoneHistory.rooms.has(id)) openQuick(id, true);
+      },
       refresh,
     };
   }

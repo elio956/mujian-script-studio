@@ -125,24 +125,45 @@
 
 .phone-inbox-entry + .phone-inbox-entry { border-top: 1px solid var(--inbox-line); }
 
+.phone-inbox-entry {
+  display: grid;
+  grid-template-columns: var(--inbox-avatar-size) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(4px, 2.8cqi, 14px);
+  padding-inline: 2px;
+  border-radius: clamp(4px, 1.75cqi, 9px);
+}
+
+.phone-inbox-entry:hover,
+.phone-inbox-entry:has([aria-current]) { background: var(--inbox-active); }
+
+.phone-inbox-edit-avatar {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: clamp(4px, 2.2cqi, 10px);
+  background: transparent;
+  cursor: pointer;
+}
+
+.phone-inbox-edit-avatar:hover { box-shadow: 0 0 0 1px var(--inbox-accent); }
+
 .phone-inbox-row {
   display: grid;
   width: 100%;
   min-height: clamp(38px, 18.5cqi, 78px);
-  grid-template-columns: var(--inbox-avatar-size) minmax(0, 1fr) minmax(0, max-content);
+  grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
   align-items: center;
   gap: clamp(4px, 2.8cqi, 14px);
-  padding: clamp(4px, 2cqi, 9px) 2px;
+  padding: clamp(4px, 2cqi, 9px) 0;
   border: 0;
-  border-radius: clamp(4px, 1.75cqi, 9px);
   background: transparent;
   color: inherit;
   font: inherit;
   text-align: start;
+  cursor: pointer;
 }
-
-.phone-inbox-row:hover,
-.phone-inbox-row[aria-current] { background: var(--inbox-active); }
 
 .phone-inbox-copy,
 .phone-inbox-details {
