@@ -156,10 +156,6 @@
   grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
 }
 
-.library-panel .asset-grid[data-category='images'] > .asset-item[data-media='video'] {
-  grid-column: span 2;
-}
-
 .video-export-status {
   margin: 0;
   padding: 7px clamp(10px, 1vw, 24px);

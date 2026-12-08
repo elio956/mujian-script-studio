@@ -17,7 +17,7 @@
   const ACTION_LINE = /^(?:(?:我|本人|me)\s*[:：]\s*)?<action:/i;
   const MEDIA_CLICK = /^(?:(?:我|本人|me)\s*[:：]\s*)?<action:click>\s*([^:：]{1,48})[:：]\s*(.+)$/i;
   const MEDIA_PRESS_TIME = 0.22;
-  const PICTURE_SEARCH_TIME = 0.85;
+  const ATTACHMENT_SEARCH_TIME = 0.85;
   const NOTIFICATION_SLIDE_TIME = 0.3;
   const NOTIFICATION_COMMANDS = new Map([
     ["通知中心-开", "open"], ["通知中心-关", "close"], ["通知中心-点击", "click"],
@@ -47,7 +47,7 @@
     sfx: { command: "音效", label: "提示音效", icon: "◉", gain: 0.72 },
     ambience: { command: "环境声", label: "环境声", icon: "≈", gain: 0.36, loop: true },
     voice: { command: "语音", label: "角色语音", icon: "◖", gain: 0.82 },
-    video: { command: "视频", label: "监控与镜头", icon: "▣", gain: 0.65 },
+    video: { command: "视频", label: "视频", icon: "▶", gain: 0.65 },
   };
   const AUDIO_FILTERS = new Set(["bgm", "song", "sfx", "ambience", "voice"]);
   const DEFAULT_AUDIO_LEVELS = Object.fromEntries([...AUDIO_FILTERS].map((type) => [type, MEDIA_GROUPS[type].gain]));
@@ -166,7 +166,6 @@
   const wallpaperTargets = get("wallpaper-targets");
   const material = get("material-file");
   const uploadMaterial = get("upload-material");
-  const uploadVideo = get("upload-video");
   const uploadLabel = get("upload-label");
   const pasteMaterial = get("paste-material");
   const cropSticker = get("crop-sticker");
@@ -230,7 +229,7 @@
   const { readClipMix, clipGain } = window.MujianAudioMixer;
   let videoExport;
   let activeView;
-  let pictureSearch;
+  let attachmentSearch;
   let dismissedView;
   let manualPictureView;
   let editingPictureView;
@@ -899,7 +898,7 @@
       (!Object.hasOwn(MEDIA_GROUPS, type) || type === "voice" || type === "video");
   }
 
-  function scheduleScript(steps, clickedVideos, placementEnd, openingTime) {
+  function scheduleScript(steps, placementEnd, openingTime) {
     let next = 0.35;
     let playThrough = 0;
     const loops = [];
@@ -995,7 +994,7 @@
         previousMessage = undefined;
         const kind = attachmentKind(event.target);
         const lastRow = contact ? lastPrivateRows.get(contact) : lastGroupRow;
-        const searchTime = kind === "image" && lastRow !== event.target ? PICTURE_SEARCH_TIME : 0;
+        const searchTime = lastRow !== event.target ? ATTACHMENT_SEARCH_TIME : 0;
         event.tapAt = next + searchTime;
         event.openAt = event.tapAt + MEDIA_PRESS_TIME;
         const authoredHold = event.hold ?? (kind === "video" ? event.target.media.duration : PHOTO_VIEW_HOLD);
@@ -1070,7 +1069,7 @@
         : type === "message" || type === "privateMessage" ? (own ? 0.5 : 1)
         : type === "system" ? Math.min(4.6, 1.1 + [...text].length * 0.07)
         : type === "time" ? 0
-        : type === "video" && !clickedVideos.has(event) ? media.duration + 0.2 : CHAT_ASSET_HOLD;
+        : CHAT_ASSET_HOLD;
       event.duration = event.clipHold ?? defaultHold;
       event.trim = { seconds: event.duration, ...holdRange(type, media) };
       if (privateVoice) event.clipDuration = Math.min(media.duration, event.duration);
@@ -1155,7 +1154,6 @@
     const views = [];
     const lineEvents = new Map();
     const attachments = new Map();
-    const clickedVideos = new Set();
     const audioEvents = [];
     const errors = [];
     const members = new Set();
@@ -1249,7 +1247,6 @@
       const savedZoom = draft.pictureZooms.get(lineNumber);
       if (type === "image" && savedZoom?.id === id && savedZoom.speaker === target.speaker) view.zoom = savedZoom;
       views.push(view);
-      if (type === "video") clickedVideos.add(target);
       return view;
     }
 
@@ -1324,7 +1321,7 @@
       if (!originalCommand && !isAction && hasSpeaker) {
         const attachment = dialogue[2].match(SCRIPT_COMMAND);
         const kind = (attachment?.[1] || attachment?.[2])?.trim();
-        if (kind === "图片" && IMAGE_ID.test(attachment[3].trim())) {
+        if ((kind === "图片" || kind === "视频") && IMAGE_ID.test(attachment[3].trim())) {
           actor = speaker;
           originalCommand = attachment;
         }
@@ -1440,7 +1437,7 @@
     const placed = compilePlacements(assets);
     const hasOpeningTime = openingTimeLine !== undefined;
     const schedule = events.length || placed.end || hasOpeningTime
-      ? scheduleScript(steps, clickedVideos, placed.end, hasOpeningTime) : { duration: 0, compositions: [], soundCues: [], replyWindows: [] };
+      ? scheduleScript(steps, placed.end, hasOpeningTime) : { duration: 0, compositions: [], soundCues: [], replyWindows: [] };
     if (openingTimeLine !== undefined) {
       const openingTime = { type: "time", text: sceneTime, at: 0, line: openingTimeLine };
       events.unshift(openingTime);
@@ -1557,6 +1554,11 @@
     }
     const attachment = row.querySelector("[data-chat-attachment]");
     if (attachment) {
+      if (kind === "video") {
+        const duration = node("span", "chat-video-duration", clock(Math.ceil(event.media.duration)));
+        duration.setAttribute("aria-hidden", "true");
+        attachment.append(duration);
+      }
       if (trackAttachment) attachmentButtons.set(event, attachment);
       attachmentForButton.set(attachment, event);
     }
@@ -1575,35 +1577,35 @@
     if (button) button.dataset.mediaTap = "true";
   }
 
-  function clearPictureSearch() {
-    pictureSearch?.log.removeAttribute("data-picture-search");
-    pictureSearch = undefined;
+  function clearAttachmentSearch() {
+    attachmentSearch?.log.removeAttribute("data-attachment-search");
+    attachmentSearch = undefined;
   }
 
-  function scrollToScriptedPicture(view, button) {
+  function scrollToScriptedAttachment(view, button) {
     const log = button?.closest(".chat-messages");
     if (!log?.clientHeight) {
-      clearPictureSearch();
+      clearAttachmentSearch();
       return view.tapAt;
     }
-    if (pictureSearch?.button === button && !pictureSearch.offscreen) return view.tapAt;
+    if (attachmentSearch?.button === button && !attachmentSearch.offscreen) return view.tapAt;
     const area = log.getBoundingClientRect();
     const bounds = button.getBoundingClientRect();
-    if (pictureSearch?.button !== button) {
-      clearPictureSearch();
+    if (attachmentSearch?.button !== button) {
+      clearAttachmentSearch();
       const offscreen = bounds.top < area.top - 1 || bounds.bottom > area.bottom + 1;
-      pictureSearch = { button, log, from: log.scrollTop, offscreen };
-      if (offscreen) log.setAttribute("data-picture-search", "");
+      attachmentSearch = { button, log, from: log.scrollTop, offscreen };
+      if (offscreen) log.setAttribute("data-attachment-search", "");
     }
-    if (!pictureSearch.offscreen) return view.tapAt;
+    if (!attachmentSearch.offscreen) return view.tapAt;
 
     // Use the playback position so pausing, seeking and exporting show the same part of the swipe.
     const tapAt = view.tapAt > view.at ? view.tapAt : view.at + MEDIA_PRESS_TIME * 0.6;
     const progress = Math.min(1, (time - view.at) / (tapAt - view.at));
     const limit = Math.max(0, log.scrollHeight - log.clientHeight);
-    const imageTop = log.scrollTop + bounds.top - area.top;
-    const target = Math.max(0, Math.min(limit, imageTop - Math.max(0, (log.clientHeight - bounds.height) / 2)));
-    const start = Math.min(pictureSearch.from, limit);
+    const attachmentTop = log.scrollTop + bounds.top - area.top;
+    const target = Math.max(0, Math.min(limit, attachmentTop - Math.max(0, (log.clientHeight - bounds.height) / 2)));
+    const start = Math.min(attachmentSearch.from, limit);
     const swipes = view.tapAt > view.at && Math.abs(target - start) > log.clientHeight * 1.75 ? 2 : 1;
     const step = progress * swipes;
     const complete = Math.floor(step);
@@ -1691,19 +1693,11 @@
     if (!timeline || mediaViewer.isManual) return;
     const view = timeline.views.find(event => time >= event.at && time < event.at + event.duration);
     const button = view && (view.privateContact ? phoneSurfaces.attachmentButton(view.target) : attachmentButtons.get(view.target));
-    const picture = view && attachmentKind(view.target) === "image";
     if (view !== activeView) {
-      const foundPicture = pictureSearch?.offscreen;
-      clearPictureSearch();
+      const scrolled = attachmentSearch?.offscreen;
+      clearAttachmentSearch();
       setPressedAttachment(undefined);
-      if (button && !picture) {
-        const log = button.closest(".chat-messages") ?? messages;
-        const area = log.getBoundingClientRect();
-        const bounds = button.getBoundingClientRect();
-        if (bounds.top < area.top || bounds.bottom > area.bottom) {
-          log.scrollTop += bounds.top - area.top - (log.clientHeight - bounds.height) / 2;
-        }
-      } else if (!view && activeView && !foundPicture && !activeView.privateContact && follow) {
+      if (!view && activeView && !scrolled && !activeView.privateContact && follow) {
         messages.scrollTop = messages.scrollHeight;
       }
       activeView = view;
@@ -1711,7 +1705,7 @@
     }
 
     const pressing = view && time < view.openAt;
-    const tapAt = picture && view !== dismissedView ? scrollToScriptedPicture(view, button) : view?.tapAt;
+    const tapAt = view && view !== dismissedView ? scrollToScriptedAttachment(view, button) : undefined;
     setPressedAttachment(pressing && time >= tapAt ? button : undefined);
     if (!view || pressing || view === dismissedView) {
       mediaViewer.render(null);
@@ -2135,7 +2129,7 @@
     closeZoomEditor();
     mediaViewer.close();
     activeView = undefined;
-    clearPictureSearch();
+    clearAttachmentSearch();
     dismissedView = undefined;
     manualPictureView = undefined;
     manualEmoji = undefined;
@@ -2637,8 +2631,8 @@
       element.hidden = true;
       element.dataset.audition = mediaTrack(asset);
       document.body.append(element);
-      element.addEventListener("ended", () => { if (audition === pending) stopAudition(); });
     }
+    element.addEventListener("ended", () => { if (audition === pending) stopAudition(); });
     function play() {
       element.play().catch(() => {
         if (audition !== pending || isVideo) return;
@@ -2978,30 +2972,31 @@
     const choosingAvatars = assetTab === "avatars";
     const stickerCategory = assetTab === "emoji" || assetTab === "stickers";
     const choosingImages = assetTab === "images";
+    const choosingVideo = assetTab === "video";
     const choosingWallpaper = assetTab === "wallpaper";
     const choosingNotice = choosingWallpaper && wallpaperSlot === "notification";
     const choosingAudio = AUDIO_FILTERS.has(assetTab);
     const canPaste = IMAGE_PASTE_CATEGORIES.has(assetTab);
     uploadLabel.textContent = choosingAudio ? "添加音频"
-      : choosingWallpaper ? "添加背景" : stickerCategory ? "添加表情" : "添加图片";
+      : choosingVideo ? "添加视频" : choosingWallpaper ? "添加背景" : stickerCategory ? "添加表情" : "添加图片";
     pasteMaterial.hidden = !canPaste;
     cropSticker.hidden = assetTab !== "stickers";
     uploadMaterial.hidden = choosingAvatars;
-    uploadVideo.hidden = !choosingImages;
     audioFilters.hidden = !choosingAudio;
     wallpaperTargets.hidden = !choosingWallpaper;
     avatarLibraryTools.hidden = !choosingAvatars;
     avatarLibraryView = null;
     gallery.setAttribute("aria-label", choosingAvatars ? "为选定角色设置头像"
       : choosingNotice ? "选择通知中心背景" : choosingWallpaper ? "选择聊天背景" : "点击素材插入剧本");
-    assetTypeNote.hidden = !canPaste && !choosingAvatars && !choosingAudio;
+    assetTypeNote.hidden = !canPaste && !choosingAvatars && !choosingAudio && !choosingVideo;
     assetTypeNote.textContent = choosingAvatars ? "拖动头像调序，悬停点 × 删除。已应用的头像仍会显示。"
       : assetTab === "stickers" ? "可粘贴、裁切、拖动排序或拖到时间轴叠加。拖动预览中的表情包边角可调大小。"
       : stickerCategory ? "内置 WeChat Online 表情，也可粘贴小表情图片。"
         : choosingImages ? "可粘贴或拖动排序。拖到「全屏图片」轨道可制作片头和插页。"
           : choosingWallpaper ? "可粘贴图片。点击卡片应用背景，右键改名，拖动排序。"
-            : assetTab === "song" ? "点击歌曲添加到播放头，也可拖到歌曲轨道。"
-              : choosingAudio ? "把音频拖到对应轨道，可以和对白或其他音频叠加。" : "";
+            : choosingVideo ? "点击视频名称插入剧本，或拖到「画面素材」轨道。"
+              : assetTab === "song" ? "点击歌曲添加到播放头，也可拖到歌曲轨道。"
+                : choosingAudio ? "把音频拖到对应轨道，可以和对白或其他音频叠加。" : "";
     for (const button of tabs.querySelectorAll("[data-assets]")) {
       button.setAttribute("aria-pressed", String(button.dataset.assets === (choosingAudio ? "audio" : assetTab)));
     }
@@ -3047,10 +3042,7 @@
         const tile = assetButton(image.name, image.src || image.data, () => insertLine(`[图片] ${image.id}`), true);
         items.append(imageLibraryControls.createCard(image, tile));
       }
-      for (const asset of customMedia.filter((item) => item.category === "video")) {
-        items.append(mediaAssetCard(asset));
-      }
-    } else if (choosingAudio) {
+    } else if (choosingAudio || choosingVideo) {
       for (const asset of [...stock, ...customMedia.filter((item) => mediaTrack(item) === assetTab)]) {
         items.append(mediaAssetCard(asset));
       }
@@ -3058,7 +3050,7 @@
     if (!items.childNodes.length) {
       const emptyText = assetTab === "stickers" ? "添加表情包后，点击卡片插入剧本。"
         : choosingWallpaper ? "添加图片后，点击卡片应用手机背景。"
-        : `添加${choosingImages ? "图片" : "音频"}后，可点击素材插入剧本`;
+        : `添加${choosingImages ? "图片" : choosingVideo ? "视频" : "音频"}后，可点击素材插入剧本。`;
       items.append(node("div", "asset-empty", emptyText));
     }
     gallery.replaceChildren(items);
@@ -3780,7 +3772,6 @@
     material.click();
   }
   uploadMaterial.addEventListener("click", () => openMaterialPicker(assetTab));
-  uploadVideo.addEventListener("click", () => openMaterialPicker("video"));
   pasteMaterial.addEventListener("click", importClipboardImages);
   window.MujianStickerCrop?.connect(cropSticker, (file) => addImages([file], "stickers"));
   window.addEventListener("paste", (event) => {

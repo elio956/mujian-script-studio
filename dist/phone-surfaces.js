@@ -319,7 +319,7 @@
     }
 
     function pinLatest() {
-      if (log.hasAttribute("data-picture-search") || !renderedQuick || !followsLatest && typingRoom !== renderedQuick.id) return;
+      if (log.hasAttribute("data-attachment-search") || !renderedQuick || !followsLatest && typingRoom !== renderedQuick.id) return;
       const selected = renderedQuick.record?.event ?? renderedQuick.window?.target;
       if (selected && typingRoom !== renderedQuick.id) {
         const room = model.phoneHistory.rooms.get(renderedQuick.id);
@@ -567,7 +567,7 @@
       closeQuick();
     });
     log.addEventListener("scroll", () => {
-      if (renderedQuick && typingRoom !== renderedQuick.id && !log.hasAttribute("data-picture-search")) {
+      if (renderedQuick && typingRoom !== renderedQuick.id && !log.hasAttribute("data-attachment-search")) {
         followLatest(log.scrollHeight - log.scrollTop - log.clientHeight < 12);
       }
     }, { passive: true });

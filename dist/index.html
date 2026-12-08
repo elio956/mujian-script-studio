@@ -126,7 +126,6 @@
             <button type="button" class="button button-small" id="crop-sticker" hidden>从截图裁切</button>
             <button type="button" class="button button-small" id="paste-material" hidden>粘贴导入</button>
             <button type="button" class="button button-small" id="upload-material"><span aria-hidden="true">＋</span> <span id="upload-label">导入素材</span></button>
-            <button type="button" class="button button-small" id="upload-video" hidden>添加视频</button>
           </div>
           <input type="file" id="material-file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif,audio/*,video/mp4,video/webm" multiple hidden>
         </header>
@@ -138,6 +137,7 @@
           <button type="button" data-assets="emoji" aria-pressed="true">表情</button>
           <button type="button" data-assets="stickers" aria-pressed="false">表情包</button>
           <button type="button" data-assets="images" aria-pressed="false">图片</button>
+          <button type="button" data-assets="video" aria-pressed="false">视频</button>
           <button type="button" data-assets="wallpaper" aria-pressed="false" aria-controls="wallpaper-targets">手机背景</button>
           <button type="button" data-assets="avatars" aria-pressed="false">头像</button>
           <button type="button" data-assets="audio" aria-pressed="false" aria-controls="audio-filters">音效</button>
@@ -297,8 +297,11 @@
               <section class="help-group">
                 <h3>附件与查看</h3>
                 <p><code>许川：[图片] stock-platform-still</code> 可一行写完，也可在角色名后换行。</p>
-                <p>角色名后另起一行写 <code>[视频] 素材ID</code>、<code>[语音] 素材ID</code> 或 <code>[表情包] 素材ID</code>。</p>
-                <p><code>&lt;action:click&gt;许川：[图片] stock-platform-still</code> 查看已发的图片。图片在屏幕外时，聊天会先滚到该图片。查看视频用 <code>[视频]</code>，下一行写 <code>[停顿] 2</code> 指定查看时长。</p>
+                <p><code>&lt;action:click&gt;许川：[图片] stock-platform-still</code> 查看已发的图片。</p>
+                <p><code>许川：[视频] stock-station-cctv</code> 发送视频，也可在角色名后换行。</p>
+                <p><code>&lt;action:click&gt;许川：[视频] stock-station-cctv</code> 播放视频，播完返回聊天。发送和点开自己发的视频时，角色名写「我」。</p>
+                <p>图片或视频在屏幕外时会先滚到该消息。查看动作后可写 <code>[停顿] 2</code> 指定查看时长。</p>
+                <p>角色名后另起一行写 <code>[语音] 素材ID</code> 或 <code>[表情包] 素材ID</code>。</p>
                 <p><code>[私信] 许川：[图片] stock-platform-still</code> 私信来图。私信可收发图片、视频、语音和表情包。</p>
                 <p><code>[私信回复] 许川：&lt;action:click&gt;许川：[图片] stock-platform-still</code> 查看私信图片或视频。</p>
               </section>

@@ -268,6 +268,10 @@
           media.addEventListener("loadedmetadata", () => {
             if (active === session) syncVideo(session);
           });
+        } else {
+          media.addEventListener("ended", () => {
+            if (active === session) dismiss();
+          }, { once: true });
         }
       } else {
         media.alt = name;
