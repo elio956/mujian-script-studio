@@ -138,7 +138,7 @@
           <button type="button" data-assets="emoji" aria-pressed="true">表情</button>
           <button type="button" data-assets="stickers" aria-pressed="false">表情包</button>
           <button type="button" data-assets="images" aria-pressed="false">图片</button>
-          <button type="button" data-assets="wallpaper" aria-pressed="false">手机背景</button>
+          <button type="button" data-assets="wallpaper" aria-pressed="false" aria-controls="wallpaper-targets">手机背景</button>
           <button type="button" data-assets="avatars" aria-pressed="false">头像</button>
           <button type="button" data-assets="audio" aria-pressed="false" aria-controls="audio-filters">音效</button>
         </div>
@@ -149,6 +149,10 @@
           <button type="button" data-audio-category="ambience" aria-pressed="false">环境音</button>
           <button type="button" data-audio-category="voice" aria-pressed="false">语音</button>
           <a class="audio-credits-link" href="./media/audio-library/CREDITS.md" download>授权清单</a>
+        </div>
+        <div id="wallpaper-targets" class="asset-tabs wallpaper-targets" role="group" aria-label="背景应用位置" hidden>
+          <button type="button" data-wallpaper-slot="selected" aria-pressed="true">聊天背景</button>
+          <button type="button" data-wallpaper-slot="notification" aria-pressed="false">通知中心</button>
         </div>
         <div class="avatar-library-tools" id="avatar-library-tools" hidden>
           <label for="avatar-library-speaker">应用角色</label>
@@ -164,6 +168,15 @@
         <header class="panel-head">
           <h2 id="preview-title"><span class="heading-icon icon-device" aria-hidden="true"></span> 设备预览</h2>
           <div class="phone-preview-options">
+            <details class="phone-font-control" id="phone-font-control">
+              <summary class="button button-small">字体大小 <span id="phone-font-size-value">100%</span></summary>
+              <div class="phone-font-panel">
+                <span aria-hidden="true">小</span>
+                <input type="range" id="phone-font-size" min="85" max="135" step="5" value="100" aria-label="手机文字大小">
+                <span aria-hidden="true">大</span>
+                <button type="button" class="button button-small" id="reset-phone-font-size">默认</button>
+              </div>
+            </details>
             <span class="device-label">iPhone 18<span class="device-divider"></span>竖屏</span>
             <button type="button" class="button button-small phone-theme-toggle" id="phone-theme-toggle" aria-pressed="false">手机夜间</button>
           </div>

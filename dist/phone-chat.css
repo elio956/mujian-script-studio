@@ -1,5 +1,6 @@
 /* The phone preview has its own palette, separate from the editing studio. */
 .preview-panel .panel-head {
+  position: relative;
   flex-wrap: wrap;
   column-gap: 10px;
   row-gap: 5px;
@@ -15,6 +16,46 @@
 }
 .phone-preview-options .device-label,
 .phone-theme-toggle { white-space: nowrap; }
+.phone-font-control summary {
+  display: flex;
+  min-height: 30px;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  list-style: none;
+  white-space: nowrap;
+}
+.phone-font-control summary::-webkit-details-marker { display: none; }
+.phone-font-control summary span {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.phone-font-panel {
+  position: absolute;
+  z-index: 5;
+  inset-block-start: calc(100% - 1px);
+  inset-inline-end: 12px;
+  display: flex;
+  width: min(224px, calc(100% - 24px));
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: .77rem;
+  box-shadow: 0 8px 24px #101d1830;
+}
+.phone-font-panel input {
+  flex: 1 1 0;
+  min-width: 0;
+  accent-color: var(--focus);
+}
+.phone-font-panel .button-small {
+  flex-shrink: 0;
+  min-height: 26px;
+}
 .phone-theme-toggle {
   min-height: 30px;
   padding: 4px 9px;
@@ -41,6 +82,7 @@
 .preview-panel .phone { container-type: size; }
 
 .phone-screen {
+  --phone-font-scale: 1;
   --phone-composer-height: clamp(25px, 5.85cqh, 46px);
   --phone-home-height: clamp(11px, 3.6cqh, 32px);
   /* When input is open, the composer, tray, and home area occupy the lower 47%. */
@@ -75,8 +117,8 @@
   --chat-outgoing-ink: #1f361c;
   --chat-notice: #e1e7e7;
   --chat-avatar-size: clamp(16px, 9.3cqi, 42px);
-  --chat-message-size: clamp(.66rem, 3.95cqi, 1.1rem);
-  --chat-caption-size: clamp(.63rem, 3.1cqi, .81rem);
+  --chat-message-size: calc(var(--phone-font-scale) * clamp(.66rem, 3.95cqi, 1.1rem));
+  --chat-caption-size: calc(var(--phone-font-scale) * clamp(.63rem, 3.1cqi, .81rem));
   color: var(--phone-ink);
   color-scheme: light;
 }
@@ -199,7 +241,7 @@
   align-items: baseline;
   column-gap: clamp(3px, 1.25cqi, 6px);
   min-inline-size: 0;
-  font-size: clamp(.85rem, 4.6cqi, 1.12rem);
+  font-size: calc(var(--phone-font-scale) * clamp(.85rem, 4.6cqi, 1.12rem));
 }
 .phone-screen .phone-room #chat-group-name,
 .phone-screen .phone-room #chat-group-input,
@@ -281,7 +323,7 @@
   }
   .phone-screen .phone-room {
     column-gap: 2px;
-    font-size: clamp(.7rem, 6cqi, .85rem);
+    font-size: calc(var(--phone-font-scale) * clamp(.7rem, 6cqi, .85rem));
   }
   .phone-screen .phone-room[data-member-label]::before { display: none; }
   .phone-screen .chat-more { font-size: .83rem; letter-spacing: 0; }
@@ -432,7 +474,7 @@
   padding: 2px 5px;
   border-color: var(--phone-highlight);
   color: var(--phone-ink);
-  font-size: clamp(.66rem, 3.8cqi, 1rem);
+  font-size: calc(var(--phone-font-scale) * clamp(.66rem, 3.8cqi, 1rem));
 }
 .phone-screen:has(.phone-typing-keyboard:not([hidden])) .phone-field-placeholder { display: none; }
 .phone-screen:has(.phone-typing-keyboard:not([hidden])) .phone-field-value {

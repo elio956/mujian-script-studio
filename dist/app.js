@@ -4,6 +4,8 @@
   const STORAGE_KEY = "screenplay-studio.draft.v1";
   const MAX_SCRIPT = 100000;
   const MAX_LINES = 2500;
+  const DEFAULT_PHONE_FONT_SIZE = 100;
+  const FOLLOW_CHAT_WALLPAPER = "follow-chat";
   const SCRIPT_COMMAND = /^(?:\[([^\]]+)\]|【([^】]+)】)\s*[:：]?\s*(.*)$/;
   const SCRIPT_DIALOGUE = /^([^:：]{1,48})[:：]\s*(.*)$/;
   const SCRIPT_SECONDS = /^(\d+(?:\.\d+)?)\s*秒?$/;
@@ -127,6 +129,9 @@
   const typingKeys = new Map(Array.from(typingKeyboard?.querySelectorAll("[data-typing-key]") ?? [],
     key => [key.dataset.typingKey, key]));
   const phoneThemeToggle = get("phone-theme-toggle");
+  const phoneFontControl = get("phone-font-control");
+  const phoneFontSizeControl = get("phone-font-size");
+  const phoneFontSizeValue = get("phone-font-size-value");
   const groupName = get("chat-group-name");
   const groupInput = get("chat-group-input");
   const groupMeta = get("chat-group-meta");
@@ -157,6 +162,7 @@
   const localFolderButton = get("asset-local-folder");
   const tabs = get("asset-tabs");
   const audioFilters = get("audio-filters");
+  const wallpaperTargets = get("wallpaper-targets");
   const material = get("material-file");
   const uploadMaterial = get("upload-material");
   const uploadVideo = get("upload-video");
@@ -173,8 +179,8 @@
     imageLibrary: { order: [], stock: new Map() }, pictureZooms: new Map(), audioLevels: { ...DEFAULT_AUDIO_LEVELS },
     messageSounds: readMessageSounds(),
     stickerLibrary: { order: [], stock: new Map() }, avatarLibrary: { order: [], stock: new Map() }, stickerSizes: new Map(),
-    wallpaper: { selected: "default", assets: [], library: { order: [], stock: new Map() } },
-    avatars: new Map(), senderRoles: new Map(), phoneTheme: "day",
+    wallpaper: { selected: "default", notification: FOLLOW_CHAT_WALLPAPER, assets: [], library: { order: [], stock: new Map() } },
+    avatars: new Map(), senderRoles: new Map(), phoneTheme: "day", phoneFontSize: DEFAULT_PHONE_FONT_SIZE,
     typingSpeed: DEFAULT_TYPING_SPEED, clipHolds: new Map(), clipMixes: new Map(),
   };
   let avatarLibraryView;
@@ -237,6 +243,7 @@
   let manualEmoji;
   let assetTab = "emoji";
   let audioFilter = "sfx";
+  let wallpaperSlot = "selected";
   let announcement = "";
   let archiveRecoveryId;
   let saveTimer;
@@ -260,6 +267,10 @@
     drawTime: (stamp) => chatRenderer.renderCenter(stamp, "timestamp"),
     clock: () => phoneTime.textContent,
     wallpaper: wallpaperAppearance,
+    notificationWallpaper: () => {
+      const choice = draft.wallpaper.notification;
+      return wallpaperAppearance(choice === FOLLOW_CHAT_WALLPAPER ? draft.wallpaper.selected : choice);
+    },
     onNavigate() {
       manualEmoji = undefined;
       draw(false);
@@ -420,7 +431,8 @@
     const visible = orderedImageAssets(STOCK_WALLPAPERS, assets, library);
     const desired = raw?.selected === "custom" ? "wp-legacy" : raw?.selected;
     const selected = visible.some((item) => item.id === desired) ? desired : fallbackWallpaperId(visible);
-    return { selected, assets, library };
+    const notification = visible.some((item) => item.id === raw?.notification) ? raw.notification : FOLLOW_CHAT_WALLPAPER;
+    return { selected, notification, assets, library };
   }
 
   function readAvatars(raw, library) {
@@ -449,6 +461,13 @@
 
   function validTypingSpeed(value) {
     return Number.isFinite(value) && value >= 1 && value <= 2 ? Math.round(value * 10) / 10 : DEFAULT_TYPING_SPEED;
+  }
+
+  function readPhoneFontSize(value) {
+    if (!Number.isFinite(value)) return DEFAULT_PHONE_FONT_SIZE;
+    const { min, max, step } = phoneFontSizeControl;
+    const rounded = Math.round(value / Number(step)) * Number(step);
+    return Math.max(Number(min), Math.min(Number(max), rounded));
   }
 
   function readClipHolds(raw, script) {
@@ -515,6 +534,7 @@
     }
     const senderRoles = readSenderRoles(raw.senderRoles);
     const phoneTheme = raw.phoneTheme === "night" ? "night" : "day";
+    const fontSize = readPhoneFontSize(raw.phoneFontSize);
     const typingSpeed = validTypingSpeed(raw.typingSpeed);
     const clipHolds = readClipHolds(raw.clipHolds, raw.script);
     const clipMixes = readClipMixes(raw.clipMixes, raw.script);
@@ -527,11 +547,11 @@
     const messageSounds = readMessageSounds(raw.messageSounds);
     const hiddenStockAudio = new Set((Array.isArray(raw.hiddenStockAudio) ? raw.hiddenStockAudio : [])
       .filter((id) => AUDIO_FILTERS.has(STOCK_MEDIA.get(id)?.category)));
-    return { title: raw.title, script: raw.script, images, imageLibrary, stickerLibrary, avatarLibrary, media, wallpaper, avatars, groupAvatar, senderRoles, phoneTheme, typingSpeed, clipHolds, clipMixes, pictureZooms, stickerSizes, audioLevels, placements, hiddenStockAudio, messageSounds };
+    return { title: raw.title, script: raw.script, images, imageLibrary, stickerLibrary, avatarLibrary, media, wallpaper, avatars, groupAvatar, senderRoles, phoneTheme, phoneFontSize: fontSize, typingSpeed, clipHolds, clipMixes, pictureZooms, stickerSizes, audioLevels, placements, hiddenStockAudio, messageSounds };
   }
 
   function snapshot(source = draft) {
-    const { title, script, media, phoneTheme, typingSpeed, audioLevels, placements, messageSounds } = source;
+    const { title, script, media, phoneTheme, phoneFontSize, typingSpeed, audioLevels, placements, messageSounds } = source;
     const imageReference = ({ id, name, kind, data }) => ({ id, name, kind, data });
     const images = source.images.map(imageReference);
     const avatars = Array.from(source.avatars, ([speaker, value]) => AVATAR_ID.test(value)
@@ -544,13 +564,14 @@
     const avatarLibrary = serializeImageLibrary(source.avatarLibrary);
     const wallpaper = {
       selected: source.wallpaper.selected,
+      notification: source.wallpaper.notification,
       assets: source.wallpaper.assets.map(imageReference),
       library: serializeImageLibrary(source.wallpaper.library),
     };
     const pictureZooms = Array.from(source.pictureZooms, ([line, zoom]) => ({ line, ...zoom }));
     const stickerSizes = Array.from(source.stickerSizes, ([line, size]) => ({ line, ...size }));
     const hiddenStockAudio = [...source.hiddenStockAudio];
-    return { version: 2, title, script, images, imageLibrary, stickerLibrary, avatarLibrary, media, wallpaper, avatars, groupAvatar: source.groupAvatar, senderRoles, phoneTheme, typingSpeed, clipHolds, clipMixes, pictureZooms, stickerSizes, audioLevels, placements, hiddenStockAudio, messageSounds };
+    return { version: 2, title, script, images, imageLibrary, stickerLibrary, avatarLibrary, media, wallpaper, avatars, groupAvatar: source.groupAvatar, senderRoles, phoneTheme, phoneFontSize, typingSpeed, clipHolds, clipMixes, pictureZooms, stickerSizes, audioLevels, placements, hiddenStockAudio, messageSounds };
   }
 
   function openMediaDatabase() {
@@ -2071,6 +2092,7 @@
     window.MujianTimeline?.update(timeline);
     applyWallpaper();
     applyPhoneTheme();
+    applyPhoneFontSize();
     typingSpeedControl.value = String(draft.typingSpeed);
     typingSpeedControl.setAttribute("aria-valuetext", `${draft.typingSpeed}倍`);
     typingSpeedValue.value = `${draft.typingSpeed.toFixed(1)}×`;
@@ -2595,9 +2617,8 @@
     return tile;
   }
 
-  function wallpaperAppearance() {
-    const { selected, assets } = draft.wallpaper;
-    const image = assets.find((item) => item.id === selected);
+  function wallpaperAppearance(selected = draft.wallpaper.selected) {
+    const image = draft.wallpaper.assets.find((item) => item.id === selected);
     return { selected, src: image?.src || image?.data };
   }
 
@@ -2618,8 +2639,26 @@
     phoneSurfaces.refresh();
   }
 
+  function applyPhoneFontSize() {
+    const size = draft.phoneFontSize;
+    const pinned = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 30;
+    phoneScreen.style.setProperty("--phone-font-scale", String(size / 100));
+    phoneFontSizeControl.value = String(size);
+    phoneFontSizeValue.textContent = `${size}%`;
+    phoneFontSizeControl.setAttribute("aria-valuetext", `${size}%`);
+    if (pinned) messages.scrollTop = messages.scrollHeight;
+  }
+
+  function setPhoneFontSize(value) {
+    const size = readPhoneFontSize(value);
+    if (size === draft.phoneFontSize) return;
+    draft.phoneFontSize = size;
+    applyPhoneFontSize();
+    queueSave();
+  }
+
   function selectWallpaper(selected) {
-    draft.wallpaper.selected = selected;
+    draft.wallpaper[wallpaperSlot] = selected;
     applyWallpaper();
     for (const tile of gallery.querySelectorAll(".wallpaper-tile")) {
       tile.setAttribute("aria-pressed", String(tile.dataset.wallpaper === selected));
@@ -2631,8 +2670,9 @@
     const tile = node("button", "wallpaper-tile");
     tile.type = "button";
     tile.dataset.wallpaper = id;
-    tile.setAttribute("aria-pressed", String(draft.wallpaper.selected === id));
-    tile.setAttribute("aria-label", `设为${name}聊天背景`);
+    tile.setAttribute("aria-pressed", String(draft.wallpaper[wallpaperSlot] === id));
+    const target = wallpaperSlot === "notification" ? "通知中心" : "聊天";
+    tile.setAttribute("aria-label", id === FOLLOW_CHAT_WALLPAPER ? name : `将${name}设为${target}背景`);
     const swatch = node("span", "wallpaper-swatch");
     if (src || data) swatch.style.setProperty("--chat-wallpaper-image", `url("${src || data}")`);
     tile.append(swatch, node("span", "asset-label", name));
@@ -2830,8 +2870,9 @@
       else draft.images = draft.images.filter((image) => image.id !== id);
     }
     library.order = order.filter((entry) => entry !== id);
-    if (isWallpaper && draft.wallpaper.selected === id) {
-      draft.wallpaper.selected = fallbackWallpaperId(galleryPictures("wallpaper"));
+    if (isWallpaper) {
+      if (draft.wallpaper.selected === id) draft.wallpaper.selected = fallbackWallpaperId(galleryPictures("wallpaper"));
+      if (draft.wallpaper.notification === id) draft.wallpaper.notification = FOLLOW_CHAT_WALLPAPER;
       applyWallpaper();
     }
     savePictureChanges(!isWallpaper && !isBuiltIn);
@@ -2878,6 +2919,7 @@
     const stickerCategory = assetTab === "emoji" || assetTab === "stickers";
     const choosingImages = assetTab === "images";
     const choosingWallpaper = assetTab === "wallpaper";
+    const choosingNotice = choosingWallpaper && wallpaperSlot === "notification";
     const choosingAudio = AUDIO_FILTERS.has(assetTab);
     const canPaste = IMAGE_PASTE_CATEGORIES.has(assetTab);
     uploadLabel.textContent = choosingAudio ? "添加音频"
@@ -2887,10 +2929,11 @@
     uploadMaterial.hidden = choosingAvatars;
     uploadVideo.hidden = !choosingImages;
     audioFilters.hidden = !choosingAudio;
+    wallpaperTargets.hidden = !choosingWallpaper;
     avatarLibraryTools.hidden = !choosingAvatars;
     avatarLibraryView = null;
     gallery.setAttribute("aria-label", choosingAvatars ? "为选定角色设置头像"
-      : choosingWallpaper ? "点击应用手机背景" : "点击素材插入剧本");
+      : choosingNotice ? "选择通知中心背景" : choosingWallpaper ? "选择聊天背景" : "点击素材插入剧本");
     assetTypeNote.hidden = !canPaste && !choosingAvatars && !choosingAudio;
     assetTypeNote.textContent = choosingAvatars ? "拖动头像调序，悬停点 × 删除。已应用的头像仍会显示。"
       : assetTab === "stickers" ? "可粘贴、裁切、拖动排序或拖到时间轴叠加。拖动预览中的表情包边角可调大小。"
@@ -2904,6 +2947,11 @@
     }
     for (const button of audioFilters.querySelectorAll("[data-audio-category]")) {
       button.setAttribute("aria-pressed", String(button.dataset.audioCategory === audioFilter));
+    }
+    if (choosingWallpaper) {
+      for (const button of wallpaperTargets.querySelectorAll("[data-wallpaper-slot]")) {
+        button.setAttribute("aria-pressed", String(button.dataset.wallpaperSlot === wallpaperSlot));
+      }
     }
     if (choosingAvatars) {
       updateAvatarSpeakers();
@@ -2930,6 +2978,7 @@
         items.append(imageLibraryControls.createCard(image, tile, "stickers", { rename: false }));
       }
     } else if (choosingWallpaper) {
+      if (choosingNotice) items.append(wallpaperTile({ id: FOLLOW_CHAT_WALLPAPER, name: "跟随聊天背景" }));
       for (const image of galleryPictures("wallpaper")) {
         items.append(imageLibraryControls.createCard(image, wallpaperTile(image), "wallpaper"));
       }
@@ -3008,7 +3057,7 @@
     return false;
   }
 
-  async function addImages(files, category = "images") {
+  async function addImages(files, category = "images", targetWallpaper = wallpaperSlot) {
     const targetDraft = draft;
     const isWallpaper = category === "wallpaper";
     let added = false;
@@ -3030,7 +3079,7 @@
         await mediaStorage.put([record]);
         if (draft !== targetDraft) return false;
         cachePicture(record, existing);
-        if (isWallpaper) draft.wallpaper.selected = record.id;
+        if (isWallpaper) draft.wallpaper[targetWallpaper] = record.id;
         added = true;
       } catch (error) {
         failures.push(error.message || "图片导入失败。");
@@ -3057,6 +3106,7 @@
 
   async function importClipboardImages() {
     const category = assetTab;
+    const targetWallpaper = wallpaperSlot;
     const label = category === "wallpaper" ? "背景图片" : category === "images" ? "图片" : "表情";
     try {
       const items = await navigator.clipboard.read();
@@ -3069,7 +3119,7 @@
         files.push(new File([blob], `粘贴的${label}-${files.length + 1}.${extension}`, { type }));
       }
       if (files.length) {
-        await addImages(files, category);
+        await addImages(files, category, targetWallpaper);
         return;
       }
     } catch {
@@ -3151,10 +3201,11 @@
   async function addMaterial() {
     const files = Array.from(material.files);
     const category = material.dataset.uploadCategory;
+    const targetWallpaper = material.dataset.wallpaperSlot === "notification" ? "notification" : "selected";
     material.value = "";
     if (!files.length) return;
     if (Object.hasOwn(MEDIA_GROUPS, category)) await addMedia(files, category);
-    else await addImages(files, category);
+    else await addImages(files, category, targetWallpaper);
   }
 
   function restorePortableMedia(raw) {
@@ -3345,6 +3396,7 @@
     for (const avatar of stored.draft.avatars) used.add(avatar.assetId);
     used.add(stored.draft.groupAvatar);
     used.add(stored.draft.wallpaper.selected);
+    used.add(stored.draft.wallpaper.notification);
     const assets = (await mediaStorage.list())
       .filter(({ id }) => used.has(id))
       .map(({ category, id }) => ({ category, id }));
@@ -3408,7 +3460,8 @@
       const records = restorePortableMedia(raw);
       await mediaLoad;
       const alreadyEdited = draft.script !== DEFAULT_SCRIPT || draft.title !== DEFAULT_TITLE || draft.images.length || draft.placements.length ||
-        draft.media.length || draft.wallpaper.selected !== "default" || draft.wallpaper.assets.length ||
+        draft.media.length || draft.wallpaper.selected !== "default" || draft.wallpaper.notification !== FOLLOW_CHAT_WALLPAPER ||
+        draft.wallpaper.assets.length || draft.phoneFontSize !== DEFAULT_PHONE_FONT_SIZE ||
         draft.wallpaper.library.order.length || draft.wallpaper.library.stock.size || draft.avatars.size || draft.groupAvatar ||
         draft.senderRoles.size || draft.phoneTheme !== "day" || draft.typingSpeed !== DEFAULT_TYPING_SPEED || draft.clipHolds.size || draft.clipMixes.size ||
         draft.imageLibrary.order.length || draft.imageLibrary.stock.size || draft.pictureZooms.size ||
@@ -3500,6 +3553,18 @@
     draft.phoneTheme = draft.phoneTheme === "day" ? "night" : "day";
     applyPhoneTheme();
     queueSave();
+  });
+  phoneFontSizeControl.addEventListener("input", () => setPhoneFontSize(phoneFontSizeControl.valueAsNumber));
+  get("reset-phone-font-size").addEventListener("click", () => setPhoneFontSize(DEFAULT_PHONE_FONT_SIZE));
+  phoneFontControl.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !phoneFontControl.open) return;
+    event.preventDefault();
+    event.stopPropagation();
+    phoneFontControl.open = false;
+    phoneFontControl.querySelector("summary").focus({ preventScroll: true });
+  });
+  document.addEventListener("pointerdown", (event) => {
+    if (phoneFontControl.open && !phoneFontControl.contains(event.target)) phoneFontControl.open = false;
   });
   editor.addEventListener("scroll", () => {
     if (lineNumbers) lineNumbers.scrollTop = editor.scrollTop;
@@ -3633,6 +3698,12 @@
     audioFilter = button.dataset.audioCategory;
     selectAssetTab(audioFilter);
   });
+  wallpaperTargets.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-wallpaper-slot]");
+    if (!button || button.dataset.wallpaperSlot === wallpaperSlot) return;
+    wallpaperSlot = button.dataset.wallpaperSlot;
+    drawGallery();
+  });
   const snippets = { message: "角色名：", notification: "[系统] ", pause: "[停顿] 2" };
   for (const button of document.querySelectorAll("[data-insert]")) {
     button.addEventListener("click", () => {
@@ -3642,6 +3713,7 @@
   }
   function openMaterialPicker(category) {
     material.dataset.uploadCategory = category;
+    material.dataset.wallpaperSlot = wallpaperSlot;
     material.accept = category === "video" ? "video/mp4,video/webm,.mp4,.webm"
       : AUDIO_FILTERS.has(category) ? "audio/*,.mp3,.wav,.m4a,.aac,.ogg,.opus,.flac,.webm"
         : "image/png,image/jpeg,image/webp,image/gif,image/avif";

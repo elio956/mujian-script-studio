@@ -62,7 +62,7 @@
 .phone-screen .phone-notification-date {
   margin: 0 0 .35em;
   color: var(--notice-faint);
-  font-size: clamp(10px, 4.4cqi, 22px);
+  font-size: calc(var(--phone-font-scale) * clamp(10px, 4.4cqi, 22px));
   font-weight: 590;
   line-height: 1.25;
 }
@@ -97,7 +97,7 @@
 .phone-screen .phone-notification-heading-text {
   margin: 0;
   color: inherit;
-  font-size: clamp(12px, 5.9cqi, 27px);
+  font-size: calc(var(--phone-font-scale) * clamp(12px, 5.9cqi, 27px));
   font-weight: 670;
   line-height: 1.2;
 }
@@ -195,7 +195,7 @@
 
 .phone-screen .phone-notification-copy {
   gap: .14em;
-  font-size: clamp(10px, 4.35cqi, 20px);
+  font-size: calc(var(--phone-font-scale) * clamp(10px, 4.35cqi, 20px));
   line-height: 1.31;
 }
 
@@ -235,7 +235,7 @@
 .phone-screen .phone-notification-empty {
   margin: clamp(7px, 4cqi, 20px) 0;
   color: var(--notice-faint);
-  font-size: clamp(10px, 4.35cqi, 20px);
+  font-size: calc(var(--phone-font-scale) * clamp(10px, 4.35cqi, 20px));
   text-align: center;
 }
 

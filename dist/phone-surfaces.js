@@ -104,7 +104,7 @@
     }
   }
 
-  function create(screen, { avatar, groupAvatar, editAvatar, drawRow, drawTime, clock, wallpaper, onNavigate }) {
+  function create(screen, { avatar, groupAvatar, editAvatar, drawRow, drawTime, clock, wallpaper, notificationWallpaper, onNavigate }) {
     const status = screen.querySelector("#phone-status");
     const back = screen.querySelector(".chat-return");
     const viewer = screen.querySelector(".phone-media-viewer");
@@ -443,7 +443,7 @@
         id: record.notificationId, title: record.sender, context: "私信",
         preview: record.preview, time: record.time, avatar: avatar(record.sender),
       }));
-      center.update({ time: clock(), date: storyDate, wallpaper: wallpaper(), notifications });
+      center.update({ time: clock(), date: storyDate, wallpaper: notificationWallpaper(), notifications });
     }
 
     function refresh() {

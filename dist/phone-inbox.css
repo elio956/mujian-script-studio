@@ -10,7 +10,7 @@
   --inbox-active: #e2f0e9;
   --inbox-badge: #ac3e35;
   --inbox-edge: clamp(7px, 4.2cqi, 20px);
-  --inbox-caption: clamp(.55rem, 3.15cqi, .83rem);
+  --inbox-caption: calc(var(--phone-font-scale) * clamp(.55rem, 3.15cqi, .83rem));
   --inbox-avatar-size: clamp(23px, 11.8cqi, 51px);
   position: absolute;
   z-index: 3;
@@ -54,7 +54,7 @@
 .phone-inbox-title {
   margin: 0;
   color: var(--inbox-ink);
-  font-size: clamp(.86rem, 5.05cqi, 1.36rem);
+  font-size: calc(var(--phone-font-scale) * clamp(.86rem, 5.05cqi, 1.36rem));
   font-weight: 650;
   line-height: 1.2;
   text-align: center;
@@ -103,7 +103,7 @@
   background: var(--inbox-paper);
   color: var(--inbox-ink);
   font: inherit;
-  font-size: clamp(.67rem, 3.65cqi, .96rem);
+  font-size: calc(var(--phone-font-scale) * clamp(.67rem, 3.65cqi, .96rem));
 }
 
 .phone-inbox-query::placeholder { color: var(--inbox-muted); opacity: 1; }
@@ -182,7 +182,7 @@
 }
 
 .phone-inbox-name {
-  font-size: clamp(.66rem, 4.35cqi, 1.16rem);
+  font-size: calc(var(--phone-font-scale) * clamp(.66rem, 4.35cqi, 1.16rem));
   font-weight: 600;
 }
 
