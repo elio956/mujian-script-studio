@@ -2,7 +2,8 @@
   "use strict";
 
   const editor = document.getElementById("script-input");
-  if (!editor) return;
+  const roster = window.MujianSenderRoles;
+  if (!editor || !roster) return;
 
   const lineBreaks = new Set(["insertLineBreak", "insertParagraph"]);
   const speakerPattern = /^([^:：]{1,48})[:：]/;
@@ -23,18 +24,23 @@
   function speakerFrom(line) {
     const content = line.trim();
     if (/^[\[【]/.test(content)) return "";
-    const name = content.match(speakerPattern)?.[1].trim() || "";
-    return /^\d+$/.test(name) ? "" : name;
+    const match = content.match(speakerPattern);
+    const name = match?.[1].trim();
+    return roster.isSpeaker(name, match?.[0].at(-1)) ? roster.normalize(name) : "";
   }
 
   function senderOptions(script, cursor) {
+    const roles = roster.list();
     const names = new Set(["我"]);
     const previous = script.slice(0, cursor).split("\n").reverse();
     const upcoming = script.slice(cursor).split("\n");
     for (const line of [...previous, ...upcoming]) {
       const speaker = speakerFrom(line);
-      if (speaker) names.add(speaker);
+      if (speaker && !roles.get(speaker)) names.add(speaker);
       if (names.size >= 8) break;
+    }
+    for (const [name, hidden] of roles) {
+      if (!hidden) names.add(name);
     }
     return [...names];
   }
@@ -142,11 +148,29 @@
     panel.setAttribute("aria-labelledby", heading.id);
     const choices = make("div", "sender-picker-choices");
     const options = senderOptions(script, cursor).map(name => {
+      const item = make("span", "sender-picker-item");
       const button = make("button", "sender-picker-choice", name);
       button.type = "button";
       button.title = name;
       button.addEventListener("click", () => insertSender(name));
-      choices.append(button);
+      item.append(button);
+      if (name !== "我") {
+        const remove = make("button", "sender-picker-remove", "×");
+        remove.type = "button";
+        remove.title = "删除角色「" + name + "」";
+        remove.setAttribute("aria-label", remove.title);
+        remove.addEventListener("click", () => {
+          roster.setHidden(name, true);
+          if (lastSender === name) lastSender = "";
+          const index = options.indexOf(button);
+          options.splice(index, 1);
+          item.remove();
+          options[Math.min(index, options.length - 1)].focus({ preventScroll: true });
+          schedulePosition();
+        });
+        item.append(remove);
+      }
+      choices.append(item);
       return button;
     });
 
@@ -160,14 +184,16 @@
     const submit = make("button", "sender-picker-submit", "使用");
     submit.type = "submit";
     submit.disabled = true;
-    const isName = value => Boolean(value.trim() && !/[:：\[\]【】\r\n]/.test(value) && !/^\d+$/.test(value.trim()));
-    nameField.addEventListener("input", () => {
-      submit.disabled = !isName(nameField.value);
-    });
+    const updateSubmit = () => { submit.disabled = !roster.normalize(nameField.value); };
+    nameField.addEventListener("input", updateSubmit);
+    nameField.addEventListener("change", updateSubmit);
     form.addEventListener("submit", event => {
       event.preventDefault();
-      const name = nameField.value.trim();
-      if (isName(name)) insertSender(name);
+      const name = roster.normalize(nameField.value);
+      if (name) {
+        roster.setHidden(name, false);
+        insertSender(name);
+      }
     });
     form.append(nameField, submit);
     panel.append(heading, choices, form);

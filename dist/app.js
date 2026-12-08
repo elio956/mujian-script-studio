@@ -170,7 +170,7 @@
     messageSounds: readMessageSounds(),
     stickerLibrary: { order: [], stock: new Map() }, avatarLibrary: { order: [], stock: new Map() }, stickerSizes: new Map(),
     wallpaper: { selected: "default", assets: [], library: { order: [], stock: new Map() } },
-    avatars: new Map(), phoneTheme: "day",
+    avatars: new Map(), senderRoles: new Map(), phoneTheme: "day",
     typingSpeed: DEFAULT_TYPING_SPEED, clipHolds: new Map(), clipMixes: new Map(),
   };
   let avatarLibraryView;
@@ -474,6 +474,15 @@
     return mixes;
   }
 
+  function readSenderRoles(raw) {
+    const roles = new Map();
+    for (const entry of Array.isArray(raw) ? raw : []) {
+      const name = senderRoleName(entry?.name);
+      if (name && name !== "我" && typeof entry.hidden === "boolean") roles.set(name, entry.hidden);
+    }
+    return roles;
+  }
+
   function readDraft(raw, portable = false) {
     if ((raw?.version !== 1 && raw?.version !== 2) || typeof raw.title !== "string" || raw.title.length > 120 ||
         typeof raw.script !== "string" || raw.script.length > MAX_SCRIPT) {
@@ -488,6 +497,7 @@
     const wallpaper = readWallpaper(raw.wallpaper, portable);
     const avatarLibrary = readImageLibrary(raw.avatarLibrary, [], AVATAR_CATALOG, CUSTOM_AVATAR_ID);
     const avatars = readAvatars(raw.avatars ?? [], avatarLibrary);
+    const senderRoles = readSenderRoles(raw.senderRoles);
     const phoneTheme = raw.phoneTheme === "night" ? "night" : "day";
     const typingSpeed = validTypingSpeed(raw.typingSpeed);
     const clipHolds = readClipHolds(raw.clipHolds, raw.script);
@@ -501,7 +511,7 @@
     const messageSounds = readMessageSounds(raw.messageSounds);
     const hiddenStockAudio = new Set((Array.isArray(raw.hiddenStockAudio) ? raw.hiddenStockAudio : [])
       .filter((id) => AUDIO_FILTERS.has(STOCK_MEDIA.get(id)?.category)));
-    return { title: raw.title, script: raw.script, images, imageLibrary, stickerLibrary, avatarLibrary, media, wallpaper, avatars, phoneTheme, typingSpeed, clipHolds, clipMixes, pictureZooms, stickerSizes, audioLevels, placements, hiddenStockAudio, messageSounds };
+    return { title: raw.title, script: raw.script, images, imageLibrary, stickerLibrary, avatarLibrary, media, wallpaper, avatars, senderRoles, phoneTheme, typingSpeed, clipHolds, clipMixes, pictureZooms, stickerSizes, audioLevels, placements, hiddenStockAudio, messageSounds };
   }
 
   function snapshot(source = draft) {
@@ -510,6 +520,7 @@
     const images = source.images.map(imageReference);
     const avatars = Array.from(source.avatars, ([speaker, value]) => AVATAR_ID.test(value)
       ? { speaker, assetId: value } : { speaker, data: value });
+    const senderRoles = Array.from(source.senderRoles, ([name, hidden]) => ({ name, hidden }));
     const clipHolds = Array.from(source.clipHolds, ([line, hold]) => ({ line, ...hold })).sort((a, b) => a.line - b.line);
     const clipMixes = Array.from(source.clipMixes, ([line, settings]) => ({ line, ...settings })).sort((a, b) => a.line - b.line);
     const imageLibrary = serializeImageLibrary(source.imageLibrary);
@@ -523,7 +534,7 @@
     const pictureZooms = Array.from(source.pictureZooms, ([line, zoom]) => ({ line, ...zoom }));
     const stickerSizes = Array.from(source.stickerSizes, ([line, size]) => ({ line, ...size }));
     const hiddenStockAudio = [...source.hiddenStockAudio];
-    return { version: 2, title, script, images, imageLibrary, stickerLibrary, avatarLibrary, media, wallpaper, avatars, phoneTheme, typingSpeed, clipHolds, clipMixes, pictureZooms, stickerSizes, audioLevels, placements, hiddenStockAudio, messageSounds };
+    return { version: 2, title, script, images, imageLibrary, stickerLibrary, avatarLibrary, media, wallpaper, avatars, senderRoles, phoneTheme, typingSpeed, clipHolds, clipMixes, pictureZooms, stickerSizes, audioLevels, placements, hiddenStockAudio, messageSounds };
   }
 
   function openMediaDatabase() {
@@ -724,6 +735,32 @@
   function characterName(speaker) {
     return isOwn(speaker) ? "我" : speaker;
   }
+
+  function senderRoleName(value) {
+    if (typeof value !== "string") return "";
+    const name = value.trim();
+    return name && name.length <= 48 && !/^[\[【]/.test(name) && !/[:：\r\n]/.test(name) ? characterName(name) : "";
+  }
+
+  function isDialogueSpeaker(name, delimiter) {
+    // The picker inserts a full-width colon after a registered name.
+    return Boolean(name && (!/^\d+$/.test(name) || delimiter === "：" && draft.senderRoles.has(name)));
+  }
+
+  function setSenderRoleHidden(name, hidden) {
+    const role = senderRoleName(name);
+    if (!role || role === "我" || draft.senderRoles.get(role) === hidden) return;
+    draft.senderRoles.set(role, hidden);
+    queueSave();
+    flush();
+  }
+
+  window.MujianSenderRoles = {
+    normalize: senderRoleName,
+    isSpeaker: isDialogueSpeaker,
+    list: () => new Map(draft.senderRoles),
+    setHidden: setSenderRoleHidden,
+  };
 
   function parseMemberCount(value) {
     const input = value.normalize("NFKC").trim();
@@ -1160,7 +1197,7 @@
       const isAction = ACTION_LINE.test(original);
       const dialogue = original.match(SCRIPT_DIALOGUE);
       const speaker = dialogue?.[1].trim();
-      const hasSpeaker = speaker && !/^\d+$/.test(speaker);
+      const hasSpeaker = isDialogueSpeaker(speaker, dialogue && original[dialogue[1].length]);
       let originalCommand = original.match(SCRIPT_COMMAND);
       if (!originalCommand && !isAction && hasSpeaker) {
         const attachment = dialogue[2].match(SCRIPT_COMMAND);
@@ -3241,7 +3278,7 @@
       const alreadyEdited = draft.script !== DEFAULT_SCRIPT || draft.title !== DEFAULT_TITLE || draft.images.length || draft.placements.length ||
         draft.media.length || draft.wallpaper.selected !== "default" || draft.wallpaper.assets.length ||
         draft.wallpaper.library.order.length || draft.wallpaper.library.stock.size || draft.avatars.size ||
-        draft.phoneTheme !== "day" || draft.typingSpeed !== DEFAULT_TYPING_SPEED || draft.clipHolds.size || draft.clipMixes.size ||
+        draft.senderRoles.size || draft.phoneTheme !== "day" || draft.typingSpeed !== DEFAULT_TYPING_SPEED || draft.clipHolds.size || draft.clipMixes.size ||
         draft.imageLibrary.order.length || draft.imageLibrary.stock.size || draft.pictureZooms.size ||
         [...AUDIO_FILTERS].some((type) => draft.audioLevels[type] !== DEFAULT_AUDIO_LEVELS[type]);
       if (alreadyEdited && !window.confirm("导入会替换当前剧本，并把导入文件里的素材添加到素材库。继续导入？")) return;
