@@ -264,34 +264,35 @@
             <summary class="tool-button" id="script-format-label"><span class="help-icon" aria-hidden="true">?</span> 剧本格式</summary>
             <div class="help-popover" role="region" aria-label="剧本格式示例" tabindex="0">
               <section class="help-group">
-                <h3>群聊对白</h3>
-                <p><code>何川：我还在站台。</code> 在左侧显示何川的消息。<code>我：在原地等我。</code> 在右侧显示我的消息，回放时演出打字和发送。</p>
-                <p>一行写一条事件。按 Enter 换行并选择发送人，按 Shift + Enter 直接换行。点击左侧行号可定位到对应画面。点击「对白与通知」轨道上的片段也能回到对应剧本行。</p>
-                <p>拖动任意片段的右边缘可调整时长，结果随工作台草稿和导出的 JSON 保存。对白、通知、画面和语音的时长会带动后续事件。音乐、音效和环境声可各自调整覆盖范围。</p>
+                <h3>通知中心</h3>
+                <pre class="help-example">[私信] 许川：楼梯口有动静。
+[通知中心-开]
+[停顿] 1
+[通知中心-点击] 许川
+[停顿] 2</pre>
+                <p><code>[通知中心-关]</code> 收起。点击打开该角色最新发来的私信。</p>
               </section>
               <section class="help-group">
-                <h3>群信息与节奏</h3>
-                <p><code>[群名] 夜班调度群</code> 设置群名。<code>[人数] 12</code> 指定群总人数，<code>[人数] 自动</code> 恢复按发言角色统计。</p>
-                <p>开场的 <code>[时间] 18:08</code> 设置状态栏，并在第一条消息上方显示时间。点时间所在行的行号可定位预览。在对白之间写 <code>[时间] 18:11</code>，会居中显示时间分隔并更新状态栏。用 <code>[时间分隔] 昨天 22:13</code> 可单独插入聊天时间分隔。</p>
-                <p><code>[系统] 监控离线</code> 或 <code>[通知] 监控离线</code> 在群内显示系统提示。<code>[停顿] 2.50</code> 留出 2.5 秒。</p>
+                <h3>聊天与时间</h3>
+                <p><code>许川：我到了。</code> 群聊 · <code>我：等一下。</code> 打字发送</p>
+                <p><code>[私信] 许川：我到了。</code> 收私信 · <code>[私信回复] 许川：等一下。</code> 回复</p>
+                <p><code>[群名] 夜班组</code> · <code>[人数] 12</code> · <code>[人数] 自动</code></p>
+                <p><code>[时间] 18:08</code> 时钟和时间戳 · <code>[时间分隔] 昨天 22:13</code> 时间分隔</p>
+                <p><code>[系统] 监控离线</code> 群内提示，也可用 <code>[通知]</code> · <code>[停顿] 2</code> 等 2 秒</p>
               </section>
               <section class="help-group">
-                <h3>私信</h3>
-                <p><code>[私信] 何川：在吗？</code> 表示何川发来私信。只有收到私信时才会弹出顶部横幅，点击横幅可打开对应私信。</p>
-                <p><code>[私信回复] 何川：我在。</code> 表示我回复何川。回放到回复时会打开对应的私信小窗，显示键盘、逐字输入和发送。发送后小窗自动滚到最新回复。紧接的 <code>[停顿]</code> 会让小窗多停留一会儿。</p>
-                <p><code>[私信] 张小雯：[图片] stock-platform-still</code> 在私信里发送图片。也可在消息正文用 <code>[表情包] 素材ID</code> 或 <code>[表情] 表情ID</code>。</p>
-                <p><code>[私信回复] 张小雯：&lt;action:click&gt; 张小雯：[图片] stock-platform-still</code> 点开张小雯在这段私信里已经发出的图片。后面的 <code>[停顿] 2.50</code> 会让图片打开 2.5 秒。</p>
-              </section>
-              <section class="help-group">
-                <h3>附件与查看动作</h3>
-                <p>图片可写成一行 <code>许川：[图片] stock-platform-still</code>，也可先写一行 <code>许川：</code>，再写一行 <code>[图片] stock-platform-still</code>。</p>
-                <p>视频、语音和表情包先写一行角色名，再另起一行写 <code>[视频] stock-station-cctv</code>、<code>[语音] stock-radio-platform</code> 或 <code>[表情包] stock-sticker-radio-ok</code>。也可以从素材库插入。</p>
-                <p><code>&lt;action:click&gt;何川：[图片] stock-platform-still</code> 点开何川已经发送的这张图片。查看视频时使用 <code>[视频]</code> 和对应素材 ID。下一行写 <code>[停顿] 2.50</code>，查看 2.5 秒后回到群聊。</p>
+                <h3>附件与查看</h3>
+                <p><code>许川：[图片] stock-platform-still</code> 可一行写完，也可在角色名后换行。</p>
+                <p>角色名后另起一行写 <code>[视频] 素材ID</code>、<code>[语音] 素材ID</code> 或 <code>[表情包] 素材ID</code>。</p>
+                <p><code>&lt;action:click&gt;许川：[图片] stock-platform-still</code> 查看已发的图片。查看视频用 <code>[视频]</code>，下一行写 <code>[停顿] 2</code> 指定查看时长。</p>
+                <p><code>[私信] 许川：[图片] stock-platform-still</code> 私信来图</p>
+                <p><code>[私信回复] 许川：&lt;action:click&gt;许川：[图片] stock-platform-still</code> 查看私信图片</p>
               </section>
               <section class="help-group">
                 <h3>表情与声音</h3>
-                <p><code>[表情] 微笑 [表情] 流泪</code> 把两个小表情发在同一条消息里。也可以写进对白，如 <code>我：收到[表情:微笑]</code>。</p>
-                <p><code>[音乐] stock-cold-bed</code> 播放背景音乐，<code>[环境声] stock-station-fan</code> 播放环境声，<code>[音效] stock-new-message</code> 播放提示音。用 <code>[音乐] 停止</code> 或 <code>[环境声] 停止</code> 结束对应的循环。</p>
+                <p><code>[表情] 微笑 [表情] 流泪</code> 一起发送 · <code>我：收到[表情:微笑]</code> 随文字发送</p>
+                <p><code>[音乐] 素材ID</code> · <code>[环境声] 素材ID</code> · <code>[音效] 素材ID</code></p>
+                <p><code>[音乐] 停止</code> · <code>[环境声] 停止</code> 结束循环</p>
               </section>
             </div>
           </details>

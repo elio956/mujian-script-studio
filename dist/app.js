@@ -15,6 +15,10 @@
   const ACTION_LINE = /^(?:(?:我|本人|me)\s*[:：]\s*)?<action:/i;
   const MEDIA_CLICK = /^(?:(?:我|本人|me)\s*[:：]\s*)?<action:click>\s*([^:：]{1,48})[:：]\s*(.+)$/i;
   const MEDIA_PRESS_TIME = 0.22;
+  const NOTIFICATION_SLIDE_TIME = 0.3;
+  const NOTIFICATION_COMMANDS = new Map([
+    ["通知中心-开", "open"], ["通知中心-关", "close"], ["通知中心-点击", "click"],
+  ]);
   const CHAT_ASSET_HOLD = 1.85;
   const PHOTO_VIEW_HOLD = 2;
   const MAX_IMAGE_BYTES = 15000000;
@@ -867,6 +871,7 @@
     const replyWindows = [];
     let previousMessage;
     let replyWindow;
+    let coveredReply;
 
     function playSound(kind, at) {
       const sound = sounds.get(kind);
@@ -906,6 +911,29 @@
         previousMessage = undefined;
         next += event.duration;
         if (replyWindow) replyWindow.end = next;
+        continue;
+      }
+      if (event.type === "notificationAction") {
+        previousMessage = undefined;
+        const { action, target } = event;
+        event.slideAt = next + (target ? MEDIA_PRESS_TIME : 0);
+        event.settledAt = event.slideAt + NOTIFICATION_SLIDE_TIME;
+        next = event.settledAt + (target ? 0.5 : 0);
+        event.duration = next - event.at;
+        if (action === "open") {
+          coveredReply = replyWindow;
+          if (coveredReply) coveredReply.end = next;
+          replyWindow = undefined;
+        } else {
+          replyWindow = undefined;
+          if (target || coveredReply) {
+            const room = showPrivateRoom(target?.speaker ?? coveredReply.contact, event.slideAt, next);
+            room.notification = true;
+            room.expanded = Boolean(target || coveredReply?.expanded);
+            room.target = target ?? coveredReply?.target;
+          }
+          coveredReply = undefined;
+        }
         continue;
       }
 
@@ -1002,6 +1030,7 @@
       }
     }
     const duration = Math.round((Math.max(next, playThrough, placementEnd) + 0.15) * 100) / 100;
+    if (replyWindow?.notification) replyWindow.end = duration + 0.01;
     for (const event of loops) {
       const available = Math.max(0, (event.stopAt ?? duration) - event.at);
       event.clipDuration = Math.min(event.clipHold ?? available, available);
@@ -1082,6 +1111,8 @@
     for (const item of emojiList) if (!emojiLookup.has(item.name)) emojiLookup.set(item.name, item);
     const extraEmoji = new Map();
     const lines = script.split(/\r\n|\r|\n/);
+    const recentPrivate = new Map();
+    let notificationOpen = false;
     let group = "未命名群聊";
     let manualMemberCount = null;
     let sceneTime = "02:11";
@@ -1178,7 +1209,7 @@
         event.caption = label;
         if (media && type === "image") attachments.set(attachmentKey(contact, type, id, contact), event);
         if (id && !media) errors.push(`第 ${lineNumber} 行的私信${kind}「${id}」已不可用。`);
-        return;
+        return event;
       }
       const expression = kind === "表情" && id ? emojiComposer.expression(id, emojiLookup) : undefined;
       const body = emojiComposer.expressionSequence(text, emojiLookup) ?? (expression ? emojiComposer.symbol(expression) : text);
@@ -1188,6 +1219,35 @@
         event.privateAttachment = { type: "emoji", label: "表情" };
         event.caption = "表情";
       }
+      return event;
+    }
+
+    function addNotificationAction(verb, value) {
+      const action = NOTIFICATION_COMMANDS.get(verb);
+      if (action === "click") {
+        if (!notificationOpen) {
+          errors.push(`第 ${lineNumber} 行点开通知前，请先写 [通知中心-开]。`);
+          return;
+        }
+        const target = recentPrivate.get(value);
+        if (!target) {
+          errors.push(`第 ${lineNumber} 行需要指定已发来私信的角色，例如 [通知中心-点击] 许川。`);
+          return;
+        }
+        const event = add("notificationAction", `查看${value}的私信`);
+        event.action = action;
+        event.target = target;
+        notificationOpen = false;
+        return;
+      }
+      if (value) {
+        errors.push(`第 ${lineNumber} 行请单独写 [${verb}]。`);
+        return;
+      }
+      const opening = action === "open";
+      if (opening === notificationOpen) return;
+      add("notificationAction", opening ? "下拉通知中心" : "收起通知中心").action = action;
+      notificationOpen = opening;
     }
 
     for (const [index, raw] of lines.slice(0, MAX_LINES).entries()) {
@@ -1260,8 +1320,13 @@
           } else {
             const actionText = text.startsWith("\\<action:") ? text.slice(1) : text;
             if (reply && ACTION_LINE.test(actionText)) pendingView = addMediaView(actionText, contact);
-            else addPrivateMessage(contact, text, reply);
+            else {
+              const message = addPrivateMessage(contact, text, reply);
+              if (!reply) recentPrivate.set(contact, message);
+            }
           }
+        } else if (NOTIFICATION_COMMANDS.has(verb)) {
+          addNotificationAction(verb, value);
         } else if (verb === "系统" || verb === "通知") {
           if (value) add("system", value);
         } else if (verb === "表情") {
@@ -1331,7 +1396,8 @@
     const phoneHistory = window.MujianPhoneSurfaces.history(events, sceneTime, characterName, isOwn);
     const avatarCharacters = [...new Set([...members, ...events
       .filter(event => event.type === "privateMessage").map(event => event.recipient ?? event.speaker)])];
-    return { group, sceneTime, events, audioEvents, views, fullscreenPictures: placed.pictures, lineEvents, assets, phoneHistory, emojiList, emojiLookup, extraEmoji: [...extraEmoji.values()], errors,
+    const notificationActions = events.filter(event => event.type === "notificationAction");
+    return { group, sceneTime, events, audioEvents, views, notificationActions, fullscreenPictures: placed.pictures, lineEvents, assets, phoneHistory, emojiList, emojiLookup, extraEmoji: [...extraEmoji.values()], errors,
       characters: [...members], avatarCharacters, members: manualMemberCount ?? members.size, manualMemberCount, lines: lines.length,
       ...schedule };
   }
@@ -1708,7 +1774,8 @@
     let storyTime = timeline.sceneTime;
     for (const [index, event] of timeline.events.slice(0, count).entries()) {
       if (event.type === "time") storyTime = event.text;
-      if (event.type !== "viewMedia" && event.type !== "privateMessage" && index >= (appendOnly ? renderedCount : 0) && (!Object.hasOwn(MEDIA_GROUPS, event.type) ||
+      if (event.type !== "viewMedia" && event.type !== "privateMessage" && event.type !== "notificationAction" &&
+          index >= (appendOnly ? renderedCount : 0) && (!Object.hasOwn(MEDIA_GROUPS, event.type) ||
           event.type === "voice" || event.type === "video")) fragment.append(drawEvent(event, timeline.assets));
     }
     if (!fragment.childNodes.length && !timeline.events.length) {

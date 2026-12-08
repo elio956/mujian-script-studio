@@ -12,6 +12,7 @@
   grid-template-rows: 41% minmax(0, 1fr) auto;
   isolation: isolate;
   overflow: hidden;
+  transform: translateY(var(--notification-slide, 0%));
   background:
     radial-gradient(ellipse at 75% 34%, var(--notice-haze), transparent 48%),
     linear-gradient(166deg, var(--notice-sky), transparent 58%),
@@ -158,6 +159,11 @@
 
 .phone-screen .phone-notification-card:is(:hover, :active),
 .phone-screen .phone-notification-close:is(:hover, :active) { background: #354849ee; }
+
+.phone-screen .phone-notification-card[data-pressed] {
+  background: #354849ee;
+  transform: scale(.98);
+}
 
 .phone-screen .phone-notification-avatar {
   position: relative;

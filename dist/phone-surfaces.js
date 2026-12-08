@@ -35,6 +35,7 @@
     const rooms = new Map([[GROUP, { records: [], incoming: [] }]]);
     const notifications = [];
     const privateNotifications = [];
+    const notificationIds = new WeakMap();
     let clock = sceneTime;
     for (const event of events) {
       if (event.type === "time") clock = event.text;
@@ -48,12 +49,13 @@
       room.records.push(record);
       if (!isOwn(event.speaker)) {
         record.notificationId = notifications.length;
+        notificationIds.set(event, record.notificationId);
         room.incoming.push(record);
         notifications.push(record);
         if (event.type === "privateMessage") privateNotifications.push(record);
       }
     }
-    return { rooms, notifications, privateNotifications };
+    return { rooms, notifications, privateNotifications, notificationIds };
   }
 
   function arrived(records, time) {
@@ -156,7 +158,8 @@
     let view = GROUP;
     let quick;
     let reply;
-    let showCenter = false;
+    let navigation;
+    let centerOverride;
     let centerTrigger;
     let quickTrigger;
     let dismissed;
@@ -225,16 +228,16 @@
     }
 
     function openCenter() {
-      if (!model || showCenter) return;
+      if (!model || !center.element.hidden) return;
       centerTrigger = document.activeElement;
-      showCenter = true;
+      centerOverride = true;
       refresh();
       center.element.focus({ preventScroll: true });
     }
 
     function closeCenter(restoreFocus = true) {
-      if (!showCenter) return;
-      showCenter = false;
+      if (center.element.hidden) return;
+      centerOverride = false;
       refresh();
       if (restoreFocus) triggerFocus(centerTrigger, status);
       centerTrigger = undefined;
@@ -287,6 +290,19 @@
 
     function pinLatest() {
       if (overlay.hidden || (!followsLatest && typingDock.hidden)) return;
+      const selected = renderedQuick?.window?.target;
+      if (selected && typingDock.hidden) {
+        const room = model.phoneHistory.rooms.get(renderedQuick.id);
+        const last = room.records[bounds(room, "records") - 1];
+        const row = privateRows.get(selected);
+        if (row?.isConnected && last?.event.at <= renderedQuick.window.start) {
+          const frame = log.getBoundingClientRect();
+          const rowBox = row.getBoundingClientRect();
+          if (rowBox.top < frame.top) log.scrollTop += rowBox.top - frame.top;
+          else if (rowBox.bottom > frame.bottom) log.scrollTop += Math.min(rowBox.bottom - frame.bottom, rowBox.top - frame.top);
+          return;
+        }
+      }
       const bottom = log.scrollHeight - log.clientHeight;
       if (log.scrollTop < bottom - 1) log.scrollTop = bottom;
     }
@@ -406,14 +422,24 @@
     }
 
     function draw(force = false, follow = false) {
-      const { notifications, privateNotifications } = model.phoneHistory;
+      const { notifications, privateNotifications, notificationIds } = model.phoneHistory;
+      const action = centerOverride === undefined ? navigation : undefined;
+      const sliding = Boolean(action && time < action.settledAt);
+      const showCenter = centerOverride ?? Boolean(sliding || action?.action === "open");
+      let shift = 0;
+      if (sliding) {
+        const progress = Math.max(0, (time - action.slideAt) / (action.settledAt - action.slideAt));
+        shift = -100 * (action.action === "open" ? (1 - progress) ** 3 : progress ** 2);
+      }
+      center.slide(shift);
       const count = arrived(notifications, time);
       const currentClock = clock();
       const latest = privateNotifications[arrived(privateNotifications, time) - 1];
       const viewerVisible = viewer && !viewer.hidden;
       const groupVisible = view === GROUP && !showCenter;
       const privateViewerRoom = viewerVisible ? viewer.dataset.privateMediaRoom : undefined;
-      const automatic = groupVisible && !reply?.dismissed && (!viewerVisible || privateViewerRoom === reply?.id)
+      const automatic = (view === GROUP || reply?.window.notification) && (!showCenter || sliding) &&
+        !reply?.dismissed && (!viewerVisible || privateViewerRoom === reply?.id)
         ? reply : undefined;
       const canShow = latest && time < latest.event.at + BANNER_DURATION && time < model.duration &&
         (!automatic || latest.id !== automatic.id && latest.event.at >= automatic.window.start);
@@ -426,7 +452,8 @@
       if (force && bannerRecord) showing = undefined;
       drawBanner(bannerRecord);
 
-      if (!(force || follow || currentClock !== previousClock || panel !== renderedQuick || showTyping !== !typingDock.hidden)) {
+      if (!(force || follow || currentClock !== previousClock || panel !== renderedQuick || showTyping !== !typingDock.hidden ||
+          showCenter === center.element.hidden)) {
         if (showTyping) pinLatest();
         drawQuickEntries(panel);
         return;
@@ -456,6 +483,7 @@
       }
       drawQuickEntries(panel);
       if (showCenter) drawCenter(count);
+      center.press(sliding && action.target ? notificationIds.get(action.target) : undefined);
       if (view === "inbox") drawInbox();
     }
 
@@ -503,28 +531,36 @@
         eventCount = visibleEvents;
         time = position;
         typingRoom = nextTypingRoom;
+        const nextNavigation = timeline.notificationActions?.findLast(event => event.at <= time);
+        const navigationChanged = nextNavigation !== navigation;
         if (nextModel) {
           model = timeline;
           view = GROUP;
-          showCenter = false;
           quick = undefined;
           reply = undefined;
           renderedId = undefined;
           dismissed = undefined;
           read.clear();
         }
+        if (nextModel || navigationChanged || (revisited && nextNavigation)) {
+          navigation = nextNavigation;
+          centerOverride = undefined;
+          if (navigation?.action === "open") center.resetScroll();
+          if (navigation?.target) quick = undefined;
+        }
         if (rewound) dismissed = undefined;
         if (position === 0 && rewound) read.clear();
         const activeWindow = replyWindowAt(model.replyWindows, time);
         if (activeWindow !== reply?.window || revisited) {
           const id = activeWindow && `private:${activeWindow.contact}`;
-          reply = id && model.phoneHistory.rooms.has(id) ? { id, window: activeWindow, expanded: false } : undefined;
+          reply = id && model.phoneHistory.rooms.has(id)
+            ? { id, window: activeWindow, expanded: Boolean(activeWindow.expanded) } : undefined;
         }
         const discardQuick = quick && (quick.record?.event.at > time ||
           quick.id !== GROUP && !bounds(model.phoneHistory.rooms.get(quick.id), "records"));
         if (discardQuick) quick = undefined;
         if (quick) markRead(quick.id);
-        draw(nextModel || eventsChanged || typingChanged || Boolean(discardQuick), rewound || seek);
+        draw(nextModel || navigationChanged || eventsChanged || typingChanged || Boolean(discardQuick), rewound || seek);
       },
       attachmentButton,
       setMediaAttachment,

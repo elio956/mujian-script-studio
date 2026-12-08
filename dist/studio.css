@@ -189,6 +189,7 @@ button.line-number[aria-current="location"] {
 .help-group + .help-group { margin-block-start: 9px; padding-block-start: 8px; border-top: 1px solid var(--line); }
 .help-group h3 { margin: 0; font-size: .92rem; font-weight: 700; line-height: 1.35; }
 .help-group p { margin: 4px 0 0; }
+.help-example { margin: 6px 0; padding: 6px 8px; border-radius: 5px; background: var(--bg); font: .84rem/1.55 var(--mono); white-space: pre-wrap; }
 .help-popover code { background: #edf2e8; color: #37583b; padding: 1px 3px; border-radius: 3px; font: .84rem var(--mono); }
 @media (max-width: 1050px) {
   .topbar-inner, .studio { padding-inline: 24px; }

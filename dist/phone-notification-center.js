@@ -115,6 +115,7 @@
 
     let wallpaperInput;
     let lastRows = [];
+    let pressedCard;
 
     function update({ time = "", date = "", wallpaper, notifications = [] } = {}) {
       if (timeLabel.textContent !== String(time)) timeLabel.textContent = time;
@@ -150,6 +151,26 @@
       }
     }
 
-    return { element, update };
+    function slide(offset) {
+      const value = offset ? `${offset.toFixed(2)}%` : "";
+      if (element.style.getPropertyValue("--notification-slide") !== value) {
+        element.style.setProperty("--notification-slide", value);
+      }
+    }
+
+    function press(id) {
+      const card = id === undefined ? null : list.querySelector(`[data-notification-id="${id}"]`);
+      if (card === pressedCard) return;
+      pressedCard?.removeAttribute("data-pressed");
+      pressedCard = card;
+      if (!card) return;
+      const frame = list.getBoundingClientRect();
+      const bounds = card.getBoundingClientRect();
+      if (bounds.top < frame.top) list.scrollTop += bounds.top - frame.top;
+      else if (bounds.bottom > frame.bottom) list.scrollTop += bounds.bottom - frame.bottom;
+      card.dataset.pressed = "";
+    }
+
+    return { element, update, slide, press, resetScroll: () => { list.scrollTop = 0; } };
   };
 })();

@@ -11,7 +11,7 @@
 
   const groups = [
     { key: "fullscreen", label: "全屏图片", types: ["fullscreen"] },
-    { key: "talk", label: "对白与通知", types: ["message", "privateMessage", "system", "time", "timestamp"] },
+    { key: "talk", label: "对白与通知", types: ["message", "privateMessage", "notificationAction", "system", "time", "timestamp"] },
     { key: "visual", label: "画面素材", types: ["image", "sticker", "video", "viewMedia"] },
     { key: "voice", label: "角色语音", types: ["voice"] },
     { key: "sfx", label: "提示音", types: ["sfx"] },
@@ -141,7 +141,7 @@
     }
     if (event.type === "time") return "时钟 " + event.text;
     if (event.type === "timestamp") return "时间分隔 " + event.text;
-    if (event.type === "system") return event.text;
+    if (event.type === "system" || event.type === "notificationAction") return event.text;
     if (event.type === "sticker") return "表情 " + (event.caption || event.text);
     if (event.type === "image") return assets?.get(event.text)?.name || "图片";
     if (event.type === "viewMedia") {
@@ -153,6 +153,7 @@
 
   function eventSeekTime(event) {
     const start = Math.ceil((event.typingStart ?? event.at) * 100) / 100;
+    if (event.type === "notificationAction") return Math.ceil(event.settledAt * 100) / 100;
     if (event.type === "viewMedia") {
       const open = Math.ceil(event.openAt * 100) / 100;
       if (open < event.at + event.duration) return open;
@@ -190,7 +191,8 @@
       }
       const opensViewer = event.type === "viewMedia";
       const start = opensViewer ? event.at : (event.typingStart ?? event.at);
-      const clipDuration = event.clipDuration ?? (opensViewer || event.trim ? event.duration : undefined);
+      const clipDuration = event.clipDuration ??
+        (opensViewer || event.trim || event.type === "notificationAction" ? event.duration : undefined);
       const hasExplicitEnd = Number.isFinite(clipDuration);
       const trim = hasExplicitEnd ? event.trim : undefined;
       let end;
