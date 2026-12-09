@@ -4,6 +4,15 @@
 
 [打开工作台](https://mujian-script-studio.boiledolive3.chatgpt.site) · [在线交接](https://mujian-script-studio.boiledolive3.chatgpt.site/handoff.html) · [设计说明](DESIGN.md) · [修改日志](CHANGELOG.md) · [协作约定](AGENTS.md)
 
+## 素材来源与权利联系
+
+- 聊天预览组件、图标和表情样式源自 WeChat Online。组件的许可证、源代码与构建说明见 [WeChat Online 来源记录](dist/vendor/wechat-online/SOURCE.txt)。
+- 内置参考头像来自小红书原帖。图片的作者与使用条款以原帖为准。[原帖 1](https://www.xiaohongshu.com/explore/6961ce73000000000e00c0ce) · [原帖 2](https://www.xiaohongshu.com/explore/69a95015000000002303b49c) · [原帖 3](https://www.xiaohongshu.com/explore/69c52dd6000000001d01bbfd) · [原帖 4](https://www.xiaohongshu.com/explore/6a8addab00000000160095bd) · [原帖 5](https://www.xiaohongshu.com/explore/6a8f9812000000002303d242) · [原帖 6](https://www.xiaohongshu.com/explore/6aa29c4d00000000290175b1) · [原帖 7](https://www.xiaohongshu.com/explore/6aae1873000000000b000d47) · [原帖 8](https://www.xiaohongshu.com/explore/6ab4d4dc0000000018029dcb) · [原帖 9](https://www.xiaohongshu.com/explore/6ad56780000000001e035d04) · [原帖 10](https://www.xiaohongshu.com/explore/6ad6f07a000000001e0343e7) · [原帖 11](https://www.xiaohongshu.com/explore/6adc7983000000003300de4a) · [原帖 12](https://www.xiaohongshu.com/explore/6afd95dc0000000018029c44)
+- iOS 原声参考取自 iOS System Sounds 归档。音频版权归 Apple Inc.，归档的 MIT 许可覆盖工具与索引。[归档版权说明](https://github.com/rob-paprocki/iOS-System-Sounds/blob/335171c0895f1147ca6aa222ce8caa65b60c2900/NOTICE.md#audio-files-apple-incs-copyright)
+- 其他音效的原始来源和许可详见 [素材授权清单](dist/media/audio-library/CREDITS.md)。
+
+如有素材权利问题，请附上涉及的文件和权属说明，联系维护者核查及移除。[联系维护者](https://github.com/elio956/mujian-script-studio/issues/new)
+
 ## 换设备接手
 
 1. 在另一台设备登录同一个拥有幕间站点的 ChatGPT 账号和工作区。把在线交接链接发给新 Codex 会话。
